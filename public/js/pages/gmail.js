@@ -654,12 +654,11 @@ async function renderRecentTransactions(container) {
 
   try {
     const db = getDB();
-    // Query local canonical transactions where source === 'gmail'
-    const txns = await db.transactions
-      .where('source')
-      .equals('gmail')
-      .reverse()
-      .sortBy('date');
+    // Query local canonical transactions where source === 'gmail' or merged sources includes 'gmail'
+    const allTxns = await db.transactions.orderBy('date').reverse().toArray();
+    const txns = allTxns.filter(
+      t => t.source === 'gmail' || (Array.isArray(t.sources) && t.sources.includes('gmail'))
+    );
 
     const validTxns = txns.filter(t => !t.deletedAt).slice(0, 15);
 

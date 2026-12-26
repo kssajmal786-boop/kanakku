@@ -163,9 +163,11 @@ export default {
     notePlaceholder:'Any additional notes...',
     source:         'Source',
     sources: {
-      gmail:   'Gmail',
-      manual:  'Manual',
-      receipt: 'Receipt',
+      gmail:     'Gmail',
+      sms:       'SMS',
+      manual:    'Manual',
+      receipt:   'Receipt',
+      statement: 'Statement',
     },
     types: {
       income:   'Income',

@@ -92,6 +92,62 @@ export interface GmailSyncStateRecord {
   updated_at: string;
 }
 
+export interface SmsDeviceRecord {
+  id: string;
+  user_id: string;
+  device_name: string;
+  platform: string;
+  app_version: string | null;
+  device_token_hash: string;
+  sms_permission_status: 'granted' | 'denied' | 'unknown';
+  tracking_enabled: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+  revoked_at: string | null;
+}
+
+export interface SmsSyncStateRecord {
+  user_id: string;
+  tracking_enabled: boolean;
+  permission_status: 'granted' | 'denied' | 'unknown';
+  last_sync_started_at: string | null;
+  last_sync_completed_at: string | null;
+  messages_scanned: number;
+  transactions_detected: number;
+  duplicates_prevented: number;
+  parse_failures: number;
+  pending_review_count: number;
+  updated_at: string;
+}
+
+export interface SmsProcessedHashRecord {
+  id: string;
+  user_id: string;
+  sms_hash: string;
+  status: 'processed' | 'duplicate' | 'skipped' | 'failed' | 'ignored';
+  transaction_id: string | null;
+  processed_at: string;
+}
+
+export interface SmsPendingRelayRecord {
+  id: string;
+  user_id: string;
+  transaction_id: string;
+  encrypted_payload: string;
+  status: 'pending' | 'review' | 'acked';
+  created_at: string;
+  acked_at: string | null;
+}
+
+export interface SmsParseFailureRecord {
+  id: string;
+  user_id: string;
+  sender_header: string;
+  reason: string;
+  status: 'open' | 'dismissed';
+  occurred_at: string;
+}
+
 // ─── Local Relational Engine (Zero-Config Development Fallback) ──────────────
 
 class LocalRelationalEngine {
@@ -101,6 +157,11 @@ class LocalRelationalEngine {
   private gmailConnections: Map<string, GmailConnectionRecord> = new Map(); // keyed by user_id
   private processedMessages: Map<string, ProcessedMessageRecord> = new Map(); // keyed by `${user_id}_${gmail_message_id}`
   private gmailSyncStates: Map<string, GmailSyncStateRecord> = new Map(); // keyed by user_id
+  private smsDevices: Map<string, SmsDeviceRecord> = new Map(); // keyed by device id
+  private smsSyncStates: Map<string, SmsSyncStateRecord> = new Map(); // keyed by user_id
+  private smsProcessedHashes: Map<string, SmsProcessedHashRecord> = new Map(); // keyed by `${user_id}_${sms_hash}`
+  private smsPendingRelay: Map<string, SmsPendingRelayRecord> = new Map(); // keyed by `${user_id}_${transaction_id}`
+  private smsParseFailures: Map<string, SmsParseFailureRecord> = new Map(); // keyed by id
   private migrations: Set<string> = new Set();
   private initialized = false;
   private writeLock: Promise<void> = Promise.resolve();
@@ -145,6 +206,31 @@ class LocalRelationalEngine {
         if (Array.isArray(parsed.gmailSyncStates)) {
           for (const ss of parsed.gmailSyncStates) {
             this.gmailSyncStates.set(ss.user_id, ss);
+          }
+        }
+        if (Array.isArray(parsed.smsDevices)) {
+          for (const d of parsed.smsDevices) {
+            this.smsDevices.set(d.id, d);
+          }
+        }
+        if (Array.isArray(parsed.smsSyncStates)) {
+          for (const s of parsed.smsSyncStates) {
+            this.smsSyncStates.set(s.user_id, s);
+          }
+        }
+        if (Array.isArray(parsed.smsProcessedHashes)) {
+          for (const h of parsed.smsProcessedHashes) {
+            this.smsProcessedHashes.set(`${h.user_id}_${h.sms_hash}`, h);
+          }
+        }
+        if (Array.isArray(parsed.smsPendingRelay)) {
+          for (const r of parsed.smsPendingRelay) {
+            this.smsPendingRelay.set(`${r.user_id}_${r.transaction_id}`, r);
+          }
+        }
+        if (Array.isArray(parsed.smsParseFailures)) {
+          for (const f of parsed.smsParseFailures) {
+            this.smsParseFailures.set(f.id, f);
           }
         }
         if (Array.isArray(parsed.migrations)) {
@@ -210,6 +296,11 @@ class LocalRelationalEngine {
           gmailConnections: Array.from(this.gmailConnections.values()),
           processedMessages: Array.from(this.processedMessages.values()),
           gmailSyncStates: Array.from(this.gmailSyncStates.values()),
+          smsDevices: Array.from(this.smsDevices.values()),
+          smsSyncStates: Array.from(this.smsSyncStates.values()),
+          smsProcessedHashes: Array.from(this.smsProcessedHashes.values()),
+          smsPendingRelay: Array.from(this.smsPendingRelay.values()),
+          smsParseFailures: Array.from(this.smsParseFailures.values()),
         };
         fs.writeFileSync(this.dbPath, JSON.stringify(data, null, 2), 'utf-8');
       } catch (err) {
@@ -345,6 +436,11 @@ class LocalRelationalEngine {
     this.gmailConnections.clear();
     this.processedMessages.clear();
     this.gmailSyncStates.clear();
+    this.smsDevices.clear();
+    this.smsSyncStates.clear();
+    this.smsProcessedHashes.clear();
+    this.smsPendingRelay.clear();
+    this.smsParseFailures.clear();
     this.migrations.clear();
     await this.persist();
   }
@@ -443,6 +539,158 @@ class LocalRelationalEngine {
     this.gmailSyncStates.set(state.user_id, updated);
     await this.persist();
     return updated;
+  }
+
+  // ── SMS Devices, Sync State, Hashes, Relay, Failures ────────────────────────
+
+  public async insertSmsDevice(record: SmsDeviceRecord): Promise<SmsDeviceRecord> {
+    await this.init();
+    this.smsDevices.set(record.id, { ...record });
+    await this.persist();
+    return { ...record };
+  }
+
+  public async listSmsDevices(userId: string): Promise<SmsDeviceRecord[]> {
+    await this.init();
+    return Array.from(this.smsDevices.values())
+      .filter((d) => d.user_id === userId && !d.revoked_at)
+      .map((d) => ({ ...d }));
+  }
+
+  public async findSmsDeviceByTokenHash(tokenHash: string): Promise<SmsDeviceRecord | null> {
+    await this.init();
+    for (const d of this.smsDevices.values()) {
+      if (d.device_token_hash === tokenHash && !d.revoked_at) return { ...d };
+    }
+    return null;
+  }
+
+  public async findSmsDeviceById(userId: string, deviceId: string): Promise<SmsDeviceRecord | null> {
+    await this.init();
+    const d = this.smsDevices.get(deviceId);
+    if (!d || d.user_id !== userId) return null;
+    return { ...d };
+  }
+
+  public async updateSmsDevice(
+    userId: string,
+    deviceId: string,
+    updates: Partial<SmsDeviceRecord>
+  ): Promise<SmsDeviceRecord | null> {
+    await this.init();
+    const existing = this.smsDevices.get(deviceId);
+    if (!existing || existing.user_id !== userId) return null;
+    const updated: SmsDeviceRecord = { ...existing, ...updates, id: existing.id, user_id: existing.user_id };
+    this.smsDevices.set(deviceId, updated);
+    await this.persist();
+    return { ...updated };
+  }
+
+  public async getSmsSyncState(userId: string): Promise<SmsSyncStateRecord | null> {
+    await this.init();
+    return this.smsSyncStates.get(userId) || null;
+  }
+
+  public async upsertSmsSyncState(
+    state: Partial<SmsSyncStateRecord> & { user_id: string }
+  ): Promise<SmsSyncStateRecord> {
+    await this.init();
+    const existing = this.smsSyncStates.get(state.user_id);
+    const now = new Date().toISOString();
+    const updated: SmsSyncStateRecord = {
+      user_id: state.user_id,
+      tracking_enabled: state.tracking_enabled ?? existing?.tracking_enabled ?? false,
+      permission_status: state.permission_status ?? existing?.permission_status ?? 'unknown',
+      last_sync_started_at: state.last_sync_started_at !== undefined ? state.last_sync_started_at : (existing?.last_sync_started_at ?? null),
+      last_sync_completed_at: state.last_sync_completed_at !== undefined ? state.last_sync_completed_at : (existing?.last_sync_completed_at ?? null),
+      messages_scanned: state.messages_scanned ?? existing?.messages_scanned ?? 0,
+      transactions_detected: state.transactions_detected ?? existing?.transactions_detected ?? 0,
+      duplicates_prevented: state.duplicates_prevented ?? existing?.duplicates_prevented ?? 0,
+      parse_failures: state.parse_failures ?? existing?.parse_failures ?? 0,
+      pending_review_count: state.pending_review_count ?? existing?.pending_review_count ?? 0,
+      updated_at: now,
+    };
+    this.smsSyncStates.set(state.user_id, updated);
+    await this.persist();
+    return updated;
+  }
+
+  public async getProcessedSmsHashes(userId: string, candidateHashes?: string[]): Promise<Set<string>> {
+    await this.init();
+    const result = new Set<string>();
+    if (candidateHashes && candidateHashes.length > 0) {
+      for (const h of candidateHashes) {
+        if (this.smsProcessedHashes.has(`${userId}_${h}`)) result.add(h);
+      }
+    } else {
+      for (const r of this.smsProcessedHashes.values()) {
+        if (r.user_id === userId) result.add(r.sms_hash);
+      }
+    }
+    return result;
+  }
+
+  public async recordProcessedSmsHashes(records: SmsProcessedHashRecord[]): Promise<void> {
+    if (!records.length) return;
+    await this.init();
+    for (const r of records) {
+      this.smsProcessedHashes.set(`${r.user_id}_${r.sms_hash}`, { ...r });
+    }
+    await this.persist();
+  }
+
+  public async upsertSmsRelayRecords(records: SmsPendingRelayRecord[]): Promise<void> {
+    if (!records.length) return;
+    await this.init();
+    for (const r of records) {
+      this.smsPendingRelay.set(`${r.user_id}_${r.transaction_id}`, { ...r });
+    }
+    await this.persist();
+  }
+
+  public async listPendingSmsRelay(userId: string): Promise<SmsPendingRelayRecord[]> {
+    await this.init();
+    return Array.from(this.smsPendingRelay.values())
+      .filter((r) => r.user_id === userId && r.status !== 'acked')
+      .map((r) => ({ ...r }));
+  }
+
+  public async deleteAckedSmsRelay(userId: string, transactionIds: string[]): Promise<number> {
+    if (!transactionIds.length) return 0;
+    await this.init();
+    let deleted = 0;
+    for (const tid of transactionIds) {
+      if (this.smsPendingRelay.delete(`${userId}_${tid}`)) deleted++;
+    }
+    if (deleted > 0) await this.persist();
+    return deleted;
+  }
+
+  public async insertSmsParseFailures(records: SmsParseFailureRecord[]): Promise<void> {
+    if (!records.length) return;
+    await this.init();
+    for (const r of records) {
+      this.smsParseFailures.set(r.id, { ...r });
+    }
+    await this.persist();
+  }
+
+  public async listSmsParseFailures(userId: string): Promise<SmsParseFailureRecord[]> {
+    await this.init();
+    return Array.from(this.smsParseFailures.values())
+      .filter((f) => f.user_id === userId)
+      .sort((a, b) => b.occurred_at.localeCompare(a.occurred_at))
+      .slice(0, 100)
+      .map((f) => ({ ...f }));
+  }
+
+  public async dismissSmsParseFailure(userId: string, failureId: string): Promise<boolean> {
+    await this.init();
+    const f = this.smsParseFailures.get(failureId);
+    if (!f || f.user_id !== userId) return false;
+    this.smsParseFailures.set(failureId, { ...f, status: 'dismissed' });
+    await this.persist();
+    return true;
   }
 }
 
@@ -610,6 +858,73 @@ class DatabaseManager {
           ALTER TABLE gmail_sync_states ADD COLUMN IF NOT EXISTS custom_start_date VARCHAR(32);
           ALTER TABLE gmail_sync_states ADD COLUMN IF NOT EXISTS custom_end_date VARCHAR(32);
           ALTER TABLE gmail_sync_states ADD COLUMN IF NOT EXISTS active_preset VARCHAR(32);
+        `,
+      },
+      {
+        id: '005_create_sms_sync_tables',
+        sql: `
+          CREATE TABLE IF NOT EXISTS sms_devices (
+            id VARCHAR(64) PRIMARY KEY,
+            user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            device_name VARCHAR(120) NOT NULL,
+            platform VARCHAR(32) DEFAULT 'android' NOT NULL,
+            app_version VARCHAR(32),
+            device_token_hash VARCHAR(128) UNIQUE NOT NULL,
+            sms_permission_status VARCHAR(20) DEFAULT 'unknown' NOT NULL,
+            tracking_enabled BOOLEAN DEFAULT FALSE NOT NULL,
+            last_seen_at VARCHAR(64),
+            created_at VARCHAR(64) NOT NULL,
+            revoked_at VARCHAR(64)
+          );
+          CREATE INDEX IF NOT EXISTS idx_sms_devices_user_id ON sms_devices(user_id);
+          CREATE INDEX IF NOT EXISTS idx_sms_devices_token_hash ON sms_devices(device_token_hash);
+
+          CREATE TABLE IF NOT EXISTS sms_sync_states (
+            user_id VARCHAR(64) PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            tracking_enabled BOOLEAN DEFAULT FALSE NOT NULL,
+            permission_status VARCHAR(20) DEFAULT 'unknown' NOT NULL,
+            last_sync_started_at VARCHAR(64),
+            last_sync_completed_at VARCHAR(64),
+            messages_scanned INTEGER DEFAULT 0 NOT NULL,
+            transactions_detected INTEGER DEFAULT 0 NOT NULL,
+            duplicates_prevented INTEGER DEFAULT 0 NOT NULL,
+            parse_failures INTEGER DEFAULT 0 NOT NULL,
+            pending_review_count INTEGER DEFAULT 0 NOT NULL,
+            updated_at VARCHAR(64) NOT NULL
+          );
+
+          CREATE TABLE IF NOT EXISTS sms_processed_hashes (
+            id VARCHAR(128) PRIMARY KEY,
+            user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            sms_hash VARCHAR(64) NOT NULL,
+            status VARCHAR(20) NOT NULL,
+            transaction_id VARCHAR(64),
+            processed_at VARCHAR(64) NOT NULL,
+            CONSTRAINT uq_user_sms_hash UNIQUE (user_id, sms_hash)
+          );
+          CREATE INDEX IF NOT EXISTS idx_sms_hashes_user ON sms_processed_hashes(user_id, sms_hash);
+
+          CREATE TABLE IF NOT EXISTS sms_pending_relay (
+            id VARCHAR(64) PRIMARY KEY,
+            user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            transaction_id VARCHAR(64) NOT NULL,
+            encrypted_payload TEXT NOT NULL,
+            status VARCHAR(20) DEFAULT 'pending' NOT NULL,
+            created_at VARCHAR(64) NOT NULL,
+            acked_at VARCHAR(64),
+            CONSTRAINT uq_user_relay_txn UNIQUE (user_id, transaction_id)
+          );
+          CREATE INDEX IF NOT EXISTS idx_sms_relay_user_status ON sms_pending_relay(user_id, status);
+
+          CREATE TABLE IF NOT EXISTS sms_parse_failures (
+            id VARCHAR(64) PRIMARY KEY,
+            user_id VARCHAR(64) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            sender_header VARCHAR(32) NOT NULL,
+            reason VARCHAR(120) NOT NULL,
+            status VARCHAR(20) DEFAULT 'open' NOT NULL,
+            occurred_at VARCHAR(64) NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_sms_failures_user ON sms_parse_failures(user_id, status);
         `,
       },
     ];
@@ -1034,6 +1349,253 @@ class DatabaseManager {
     }
 
     return this.localEngine.upsertGmailSyncState(state);
+  }
+
+  // ── SMS Operations (Devices, Sync State, Hashes, Relay, Failures) ──────────
+
+  public async createSmsDevice(record: SmsDeviceRecord): Promise<SmsDeviceRecord> {
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      const rows = await this.pgEngine.query<SmsDeviceRecord>(
+        `INSERT INTO sms_devices (id, user_id, device_name, platform, app_version, device_token_hash, sms_permission_status, tracking_enabled, last_seen_at, created_at, revoked_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+        [
+          record.id, record.user_id, record.device_name, record.platform, record.app_version,
+          record.device_token_hash, record.sms_permission_status, record.tracking_enabled,
+          record.last_seen_at, record.created_at, record.revoked_at,
+        ]
+      );
+      return rows[0];
+    }
+    return this.localEngine.insertSmsDevice(record);
+  }
+
+  public async listSmsDevices(userId: string): Promise<SmsDeviceRecord[]> {
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      return this.pgEngine.query<SmsDeviceRecord>(
+        'SELECT * FROM sms_devices WHERE user_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC',
+        [userId]
+      );
+    }
+    return this.localEngine.listSmsDevices(userId);
+  }
+
+  public async findSmsDeviceByTokenHash(tokenHash: string): Promise<SmsDeviceRecord | null> {
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      const rows = await this.pgEngine.query<SmsDeviceRecord>(
+        'SELECT * FROM sms_devices WHERE device_token_hash = $1 AND revoked_at IS NULL',
+        [tokenHash]
+      );
+      return rows[0] || null;
+    }
+    return this.localEngine.findSmsDeviceByTokenHash(tokenHash);
+  }
+
+  public async updateSmsDevice(
+    userId: string,
+    deviceId: string,
+    updates: Partial<SmsDeviceRecord>
+  ): Promise<SmsDeviceRecord | null> {
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      const existingRows = await this.pgEngine.query<SmsDeviceRecord>(
+        'SELECT * FROM sms_devices WHERE id = $1 AND user_id = $2',
+        [deviceId, userId]
+      );
+      const existing = existingRows[0];
+      if (!existing) return null;
+      const merged = { ...existing, ...updates };
+      const rows = await this.pgEngine.query<SmsDeviceRecord>(
+        `UPDATE sms_devices SET device_name=$1, app_version=$2, sms_permission_status=$3, tracking_enabled=$4, last_seen_at=$5, revoked_at=$6
+         WHERE id=$7 AND user_id=$8 RETURNING *`,
+        [
+          merged.device_name, merged.app_version, merged.sms_permission_status,
+          merged.tracking_enabled, merged.last_seen_at, merged.revoked_at,
+          deviceId, userId,
+        ]
+      );
+      return rows[0] || null;
+    }
+    return this.localEngine.updateSmsDevice(userId, deviceId, updates);
+  }
+
+  public async getSmsSyncState(userId: string): Promise<SmsSyncStateRecord | null> {
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      const rows = await this.pgEngine.query<SmsSyncStateRecord>(
+        'SELECT * FROM sms_sync_states WHERE user_id = $1',
+        [userId]
+      );
+      return rows[0] || null;
+    }
+    return this.localEngine.getSmsSyncState(userId);
+  }
+
+  public async upsertSmsSyncState(
+    state: Partial<SmsSyncStateRecord> & { user_id: string }
+  ): Promise<SmsSyncStateRecord> {
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      const existing = await this.getSmsSyncState(state.user_id);
+      const now = new Date().toISOString();
+      const merged: SmsSyncStateRecord = {
+        user_id: state.user_id,
+        tracking_enabled: state.tracking_enabled ?? existing?.tracking_enabled ?? false,
+        permission_status: state.permission_status ?? existing?.permission_status ?? 'unknown',
+        last_sync_started_at: state.last_sync_started_at !== undefined ? state.last_sync_started_at : (existing?.last_sync_started_at ?? null),
+        last_sync_completed_at: state.last_sync_completed_at !== undefined ? state.last_sync_completed_at : (existing?.last_sync_completed_at ?? null),
+        messages_scanned: state.messages_scanned ?? existing?.messages_scanned ?? 0,
+        transactions_detected: state.transactions_detected ?? existing?.transactions_detected ?? 0,
+        duplicates_prevented: state.duplicates_prevented ?? existing?.duplicates_prevented ?? 0,
+        parse_failures: state.parse_failures ?? existing?.parse_failures ?? 0,
+        pending_review_count: state.pending_review_count ?? existing?.pending_review_count ?? 0,
+        updated_at: now,
+      };
+      const rows = await this.pgEngine.query<SmsSyncStateRecord>(
+        `INSERT INTO sms_sync_states (user_id, tracking_enabled, permission_status, last_sync_started_at, last_sync_completed_at, messages_scanned, transactions_detected, duplicates_prevented, parse_failures, pending_review_count, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         ON CONFLICT (user_id) DO UPDATE SET
+           tracking_enabled=EXCLUDED.tracking_enabled,
+           permission_status=EXCLUDED.permission_status,
+           last_sync_started_at=EXCLUDED.last_sync_started_at,
+           last_sync_completed_at=EXCLUDED.last_sync_completed_at,
+           messages_scanned=EXCLUDED.messages_scanned,
+           transactions_detected=EXCLUDED.transactions_detected,
+           duplicates_prevented=EXCLUDED.duplicates_prevented,
+           parse_failures=EXCLUDED.parse_failures,
+           pending_review_count=EXCLUDED.pending_review_count,
+           updated_at=EXCLUDED.updated_at
+         RETURNING *`,
+        [
+          merged.user_id, merged.tracking_enabled, merged.permission_status,
+          merged.last_sync_started_at, merged.last_sync_completed_at,
+          merged.messages_scanned, merged.transactions_detected,
+          merged.duplicates_prevented, merged.parse_failures,
+          merged.pending_review_count, merged.updated_at,
+        ]
+      );
+      return rows[0];
+    }
+    return this.localEngine.upsertSmsSyncState(state);
+  }
+
+  public async getProcessedSmsHashes(userId: string, candidateHashes?: string[]): Promise<Set<string>> {
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      let rows: Array<{ sms_hash: string }>;
+      if (candidateHashes && candidateHashes.length > 0) {
+        rows = await this.pgEngine.query<{ sms_hash: string }>(
+          'SELECT sms_hash FROM sms_processed_hashes WHERE user_id = $1 AND sms_hash = ANY($2)',
+          [userId, candidateHashes]
+        );
+      } else {
+        rows = await this.pgEngine.query<{ sms_hash: string }>(
+          'SELECT sms_hash FROM sms_processed_hashes WHERE user_id = $1',
+          [userId]
+        );
+      }
+      return new Set(rows.map((r) => r.sms_hash));
+    }
+    return this.localEngine.getProcessedSmsHashes(userId, candidateHashes);
+  }
+
+  public async recordProcessedSmsHashes(records: SmsProcessedHashRecord[]): Promise<void> {
+    if (!records.length) return;
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      for (const r of records) {
+        await this.pgEngine.query(
+          `INSERT INTO sms_processed_hashes (id, user_id, sms_hash, status, transaction_id, processed_at)
+           VALUES ($1,$2,$3,$4,$5,$6)
+           ON CONFLICT (user_id, sms_hash) DO UPDATE SET status=EXCLUDED.status, transaction_id=EXCLUDED.transaction_id, processed_at=EXCLUDED.processed_at`,
+          [r.id, r.user_id, r.sms_hash, r.status, r.transaction_id, r.processed_at]
+        );
+      }
+      return;
+    }
+    return this.localEngine.recordProcessedSmsHashes(records);
+  }
+
+  public async upsertSmsRelayRecords(records: SmsPendingRelayRecord[]): Promise<void> {
+    if (!records.length) return;
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      for (const r of records) {
+        await this.pgEngine.query(
+          `INSERT INTO sms_pending_relay (id, user_id, transaction_id, encrypted_payload, status, created_at, acked_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)
+           ON CONFLICT (user_id, transaction_id) DO NOTHING`,
+          [r.id, r.user_id, r.transaction_id, r.encrypted_payload, r.status, r.created_at, r.acked_at]
+        );
+      }
+      return;
+    }
+    return this.localEngine.upsertSmsRelayRecords(records);
+  }
+
+  public async listPendingSmsRelay(userId: string): Promise<SmsPendingRelayRecord[]> {
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      return this.pgEngine.query<SmsPendingRelayRecord>(
+        `SELECT * FROM sms_pending_relay WHERE user_id = $1 AND status <> 'acked' ORDER BY created_at ASC`,
+        [userId]
+      );
+    }
+    return this.localEngine.listPendingSmsRelay(userId);
+  }
+
+  public async deleteAckedSmsRelay(userId: string, transactionIds: string[]): Promise<number> {
+    if (!transactionIds.length) return 0;
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      const rows = await this.pgEngine.query<{ id: string }>(
+        'DELETE FROM sms_pending_relay WHERE user_id = $1 AND transaction_id = ANY($2) RETURNING id',
+        [userId, transactionIds]
+      );
+      return rows.length;
+    }
+    return this.localEngine.deleteAckedSmsRelay(userId, transactionIds);
+  }
+
+  public async insertSmsParseFailures(records: SmsParseFailureRecord[]): Promise<void> {
+    if (!records.length) return;
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      for (const r of records) {
+        await this.pgEngine.query(
+          `INSERT INTO sms_parse_failures (id, user_id, sender_header, reason, status, occurred_at)
+           VALUES ($1,$2,$3,$4,$5,$6)`,
+          [r.id, r.user_id, r.sender_header, r.reason, r.status, r.occurred_at]
+        );
+      }
+      return;
+    }
+    return this.localEngine.insertSmsParseFailures(records);
+  }
+
+  public async listSmsParseFailures(userId: string): Promise<SmsParseFailureRecord[]> {
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      return this.pgEngine.query<SmsParseFailureRecord>(
+        'SELECT * FROM sms_parse_failures WHERE user_id = $1 ORDER BY occurred_at DESC LIMIT 100',
+        [userId]
+      );
+    }
+    return this.localEngine.listSmsParseFailures(userId);
+  }
+
+  public async dismissSmsParseFailure(userId: string, failureId: string): Promise<boolean> {
+    await this.init();
+    if (this.usePostgres && this.pgEngine) {
+      const rows = await this.pgEngine.query<{ id: string }>(
+        `UPDATE sms_parse_failures SET status = 'dismissed' WHERE id = $1 AND user_id = $2 RETURNING id`,
+        [failureId, userId]
+      );
+      return rows.length > 0;
+    }
+    return this.localEngine.dismissSmsParseFailure(userId, failureId);
   }
 
   public async close(): Promise<void> {

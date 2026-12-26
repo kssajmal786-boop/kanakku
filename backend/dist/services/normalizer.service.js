@@ -25,7 +25,7 @@ const logger_1 = require("../utils/logger");
 // ─── Zod Schema ───────────────────────────────────────────────────────────────
 const TransactionTypeEnum = zod_1.z.enum(['income', 'expense', 'transfer']);
 const PaymentMethodEnum = zod_1.z.enum(['upi', 'card', 'cash', 'bank', 'atm', 'netbanking', 'unknown']);
-const SourceEnum = zod_1.z.enum(['gmail', 'manual', 'receipt', 'statement']);
+const SourceEnum = zod_1.z.enum(['gmail', 'sms', 'manual', 'receipt', 'statement']);
 const ParseStatusEnum = zod_1.z.enum(['success', 'partial', 'failed']);
 const CanonicalTransactionSchema = zod_1.z.object({
     id: zod_1.z.string().uuid('Transaction ID must be a valid UUID'),
@@ -36,6 +36,8 @@ const CanonicalTransactionSchema = zod_1.z.object({
     category: zod_1.z.string().min(1),
     paymentMethod: PaymentMethodEnum,
     source: SourceEnum,
+    sources: zod_1.z.array(SourceEnum).optional(),
+    accountReference: zod_1.z.string().max(32).nullable().optional(),
     description: zod_1.z.string().min(1).max(500),
     merchant: zod_1.z.string().max(100).nullable(),
     reference: zod_1.z.string().max(50).nullable(),
@@ -89,6 +91,21 @@ function normalizeTransaction(raw) {
             clone.type = 'transfer';
         }
     }
+    // Sources array: keep deduplicated list including primary source when provided
+    if (Array.isArray(clone.sources) && clone.sources.length > 0) {
+        const set = new Set(clone.sources);
+        if (clone.source)
+            set.add(clone.source);
+        clone.sources = Array.from(set);
+    }
+    else if (clone.source) {
+        clone.sources = [clone.source];
+    }
+    // Account reference: sanitize to masked last-4 format if present
+    if (typeof clone.accountReference === 'string') {
+        const cleaned = clone.accountReference.trim().toUpperCase().substring(0, 32);
+        clone.accountReference = cleaned || null;
+    }
     // Tags: deduplicate and sanitise
     if (Array.isArray(clone.tags)) {
         clone.tags = [...new Set(clone.tags.map((t) => String(t).trim().toLowerCase()))].filter(Boolean);
@@ -96,13 +113,17 @@ function normalizeTransaction(raw) {
     else {
         clone.tags = [];
     }
-    // Metadata: never allow raw email body in metadata passed to client
+    // Metadata: never allow raw email or SMS body in metadata passed to client
     if (clone.metadata && typeof clone.metadata === 'object') {
         const meta = { ...clone.metadata };
         delete meta['body'];
         delete meta['textBody'];
         delete meta['htmlBody'];
         delete meta['combinedBody'];
+        delete meta['smsBody'];
+        delete meta['smsText'];
+        delete meta['rawText'];
+        delete meta['messageBody'];
         clone.metadata = meta;
     }
     return clone;

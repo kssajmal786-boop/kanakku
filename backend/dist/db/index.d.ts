@@ -79,6 +79,57 @@ export interface GmailSyncStateRecord {
     active_preset?: string | null;
     updated_at: string;
 }
+export interface SmsDeviceRecord {
+    id: string;
+    user_id: string;
+    device_name: string;
+    platform: string;
+    app_version: string | null;
+    device_token_hash: string;
+    sms_permission_status: 'granted' | 'denied' | 'unknown';
+    tracking_enabled: boolean;
+    last_seen_at: string | null;
+    created_at: string;
+    revoked_at: string | null;
+}
+export interface SmsSyncStateRecord {
+    user_id: string;
+    tracking_enabled: boolean;
+    permission_status: 'granted' | 'denied' | 'unknown';
+    last_sync_started_at: string | null;
+    last_sync_completed_at: string | null;
+    messages_scanned: number;
+    transactions_detected: number;
+    duplicates_prevented: number;
+    parse_failures: number;
+    pending_review_count: number;
+    updated_at: string;
+}
+export interface SmsProcessedHashRecord {
+    id: string;
+    user_id: string;
+    sms_hash: string;
+    status: 'processed' | 'duplicate' | 'skipped' | 'failed' | 'ignored';
+    transaction_id: string | null;
+    processed_at: string;
+}
+export interface SmsPendingRelayRecord {
+    id: string;
+    user_id: string;
+    transaction_id: string;
+    encrypted_payload: string;
+    status: 'pending' | 'review' | 'acked';
+    created_at: string;
+    acked_at: string | null;
+}
+export interface SmsParseFailureRecord {
+    id: string;
+    user_id: string;
+    sender_header: string;
+    reason: string;
+    status: 'open' | 'dismissed';
+    occurred_at: string;
+}
 declare class DatabaseManager {
     private localEngine;
     private pgEngine;
@@ -127,6 +178,22 @@ declare class DatabaseManager {
     upsertGmailSyncState(state: Partial<GmailSyncStateRecord> & {
         user_id: string;
     }): Promise<GmailSyncStateRecord>;
+    createSmsDevice(record: SmsDeviceRecord): Promise<SmsDeviceRecord>;
+    listSmsDevices(userId: string): Promise<SmsDeviceRecord[]>;
+    findSmsDeviceByTokenHash(tokenHash: string): Promise<SmsDeviceRecord | null>;
+    updateSmsDevice(userId: string, deviceId: string, updates: Partial<SmsDeviceRecord>): Promise<SmsDeviceRecord | null>;
+    getSmsSyncState(userId: string): Promise<SmsSyncStateRecord | null>;
+    upsertSmsSyncState(state: Partial<SmsSyncStateRecord> & {
+        user_id: string;
+    }): Promise<SmsSyncStateRecord>;
+    getProcessedSmsHashes(userId: string, candidateHashes?: string[]): Promise<Set<string>>;
+    recordProcessedSmsHashes(records: SmsProcessedHashRecord[]): Promise<void>;
+    upsertSmsRelayRecords(records: SmsPendingRelayRecord[]): Promise<void>;
+    listPendingSmsRelay(userId: string): Promise<SmsPendingRelayRecord[]>;
+    deleteAckedSmsRelay(userId: string, transactionIds: string[]): Promise<number>;
+    insertSmsParseFailures(records: SmsParseFailureRecord[]): Promise<void>;
+    listSmsParseFailures(userId: string): Promise<SmsParseFailureRecord[]>;
+    dismissSmsParseFailure(userId: string, failureId: string): Promise<boolean>;
     close(): Promise<void>;
 }
 export declare const db: DatabaseManager;

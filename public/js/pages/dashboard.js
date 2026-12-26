@@ -305,7 +305,7 @@ function transactionItemHTML(txn) {
           <span>${dateStr}</span>
           <span>·</span>
           <span>${t(`transactions.paymentMethods.${txn.paymentMethod}`)}</span>
-          <span class="badge badge-${txn.source === 'gmail' ? 'info' : txn.source === 'receipt' ? 'warning' : 'neutral'}" style="font-size:9px;padding:1px 6px;">${txn.source}</span>
+          <span class="badge badge-${(txn.sources?.includes('gmail') && txn.sources?.includes('sms')) ? 'success' : (txn.source === 'gmail' || txn.source === 'sms') ? 'info' : txn.source === 'receipt' ? 'warning' : 'neutral'}" style="font-size:9px;padding:1px 6px;">${(txn.sources?.includes('gmail') && txn.sources?.includes('sms')) ? 'Gmail + SMS' : txn.source}</span>
         </div>
       </div>
       <div class="transaction-amount ${isIncome ? 'amount-positive' : 'amount-negative'}">

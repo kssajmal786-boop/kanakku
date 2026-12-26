@@ -13,7 +13,7 @@ import {
 import { formatCurrency, getCurrencySymbol } from '../services/currency.js';
 
 // ── State ──────────────────────────────────────────────────
-let _filters  = { type: 'all', paymentMethod: 'all', category: 'all', query: '' };
+let _filters  = { type: 'all', paymentMethod: 'all', category: 'all', source: 'all', query: '' };
 let _container = null;
 
 // ── Categories keyed by type ───────────────────────────────
@@ -50,6 +50,20 @@ export async function renderTransactions(container) {
       ${['all','income','expense','upi','card','cash','atm','transfer','netBanking'].map(f => `
         <button class="chip ${(_filters.type === f || _filters.paymentMethod === f || (f==='all' && _filters.type==='all' && _filters.paymentMethod==='all')) ? 'active' : ''}" data-filter="${f}">
           ${t(`transactions.filter${capitalize(f)}`)}
+        </button>
+      `).join('')}
+    </div>
+
+    <!-- Source Filter Chips (Gmail / SMS / Both) -->
+    <div class="scroll-row section animate-fade-in-up delay-1" style="padding-bottom:var(--space-2);margin-bottom:var(--space-2);" id="source-filter-row">
+      ${[
+        { id: 'all', label: 'All Sources' },
+        { id: 'gmail', label: 'Gmail' },
+        { id: 'sms', label: 'SMS' },
+        { id: 'both', label: 'Gmail + SMS' },
+      ].map(s => `
+        <button class="chip ${_filters.source === s.id ? 'active' : ''}" data-source-filter="${s.id}">
+          ${s.label}
         </button>
       `).join('')}
     </div>
@@ -121,9 +135,9 @@ function renderTxnList(list) {
                 <span>${t(`transactions.categories.${txn.category}`) || txn.category}</span>
                 <span>·</span>
                 <span>${METHOD_ICONS[txn.paymentMethod] || ''} ${t(`transactions.paymentMethods.${txn.paymentMethod}`) || txn.paymentMethod}</span>
-                <span class="badge badge-${txn.source === 'gmail' ? 'info' : txn.source === 'receipt' ? 'warning' : 'neutral'}"
-                      style="font-size:9px;padding:1px 6px;">${txn.source === 'gmail' && txn.tags?.includes('gemini-extracted') ? 'Gmail (AI)' : (t(`transactions.sources.${txn.source}`) || txn.source)}</span>
-                ${txn.confidence != null && txn.confidence < 0.5 ? '<span class="badge badge-warning" style="font-size:9px;padding:1px 6px;">Review</span>' : ''}
+                <span class="badge badge-${sourceBadgeClass(txn)}"
+                      style="font-size:9px;padding:1px 6px;">${formatSourceBadge(txn)}</span>
+                ${txn.confidence != null && txn.confidence < 0.65 ? '<span class="badge badge-warning" style="font-size:9px;padding:1px 6px;">Review</span>' : ''}
               </div>
             </div>
             <div style="text-align:right;flex-shrink:0;">
@@ -164,7 +178,17 @@ function setupHandlers() {
     if (f === 'income' || f === 'expense') _filters.type = f;
     else if (f !== 'all') _filters.paymentMethod = f;
 
-    _container.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+    _container.querySelectorAll('#filter-row .chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    await loadTransactions();
+  });
+
+  // Source filter chips
+  _container?.querySelector('#source-filter-row')?.addEventListener('click', async e => {
+    const chip = e.target.closest('.chip');
+    if (!chip) return;
+    _filters.source = chip.dataset.sourceFilter || 'all';
+    _container.querySelectorAll('#source-filter-row .chip').forEach(c => c.classList.remove('active'));
     chip.classList.add('active');
     await loadTransactions();
   });
@@ -442,10 +466,11 @@ async function showDetailModal(id) {
           ${detailRow('📅', 'Date', formatDateTime(txn.date))}
           ${detailRow('🏷️', 'Category', t(`transactions.categories.${txn.category}`) || txn.category)}
           ${detailRow(METHOD_ICONS[txn.paymentMethod] || '💳', 'Payment', t(`transactions.paymentMethods.${txn.paymentMethod}`) || txn.paymentMethod)}
-          ${detailRow('📌', 'Source', txn.source === 'gmail' && txn.tags?.includes('gemini-extracted') ? 'Gmail (Gemini AI)' : (t(`transactions.sources.${txn.source}`) || txn.source))}
+          ${detailRow('📌', 'Source', formatSourceBadge(txn))}
+          ${txn.accountReference ? detailRow('💳', 'Account', escapeHtml(txn.accountReference)) : ''}
           ${txn.metadata?.bankName ? detailRow('🏦', 'Bank', escapeHtml(txn.metadata.bankName)) : ''}
           ${txn.reference ? detailRow('🔢', 'Reference', escapeHtml(txn.reference)) : ''}
-          ${txn.confidence != null && txn.confidence < 0.5 ? detailRow('⚠️', 'Status', '<span class="badge badge-warning" style="font-size:10px;">Needs Review</span>') : ''}
+          ${txn.confidence != null && txn.confidence < 0.65 ? detailRow('⚠️', 'Status', '<span class="badge badge-warning" style="font-size:10px;">Needs Review</span>') : ''}
           ${txn.note ? detailRow('📝', 'Note', escapeHtml(txn.note)) : ''}
         </div>
 
@@ -459,7 +484,7 @@ async function showDetailModal(id) {
           </div>
         ` : `
           <div class="insight-card" style="text-align:center;margin-top:var(--space-2);">
-            <span class="text-xs text-muted">Gmail-sourced transactions cannot be edited here.<br>They are synchronized automatically from your email alerts.</span>
+            <span class="text-xs text-muted">Auto-synced (${escapeHtml(formatSourceBadge(txn))}) transactions cannot be edited here.<br>They are synchronized automatically from your connected alerts.</span>
           </div>
         `}
       </div>
@@ -565,6 +590,22 @@ function formatTime(iso){ return new Date(iso).toLocaleTimeString('en-IN', { hou
 function formatDateTime(iso){ const d = new Date(iso); return `${formatDate(d)} • ${formatTime(iso)}`; }
 function capitalize(s)  { return s.charAt(0).toUpperCase() + s.slice(1); }
 function escapeHtml(s)  { return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function sourceBadgeClass(txn) {
+  const srcs = Array.isArray(txn.sources) && txn.sources.length > 0 ? txn.sources : [txn.source];
+  if (srcs.includes('gmail') && srcs.includes('sms')) return 'success';
+  if (srcs.includes('gmail')) return 'info';
+  if (srcs.includes('sms')) return 'info';
+  if (txn.source === 'receipt') return 'warning';
+  return 'neutral';
+}
+
+function formatSourceBadge(txn) {
+  const srcs = Array.isArray(txn.sources) && txn.sources.length > 0 ? txn.sources : [txn.source];
+  if (srcs.includes('gmail') && srcs.includes('sms')) return 'Gmail + SMS';
+  if (txn.source === 'gmail' && txn.tags?.includes('gemini-extracted')) return 'Gmail (AI)';
+  return t(`transactions.sources.${txn.source}`) || txn.source;
+}
 
 function skeletonCards() {
   return [1,2,3].map(() => `<div class="skeleton" style="height:72px;border-radius:var(--radius-lg);margin-bottom:var(--space-2);"></div>`).join('');

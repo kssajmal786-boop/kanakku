@@ -88,6 +88,7 @@ function buildDailyInsight(daily, score) {
 }
 
 function mapTxnForUI(t) {
+  const sources = Array.isArray(t.sources) && t.sources.length > 0 ? t.sources : [t.source];
   return {
     id: t.id,
     category: t.category,
@@ -98,6 +99,7 @@ function mapTxnForUI(t) {
     type: t.type,
     paymentMethod: t.paymentMethod,
     source: t.source,
+    sources,
   };
 }
 

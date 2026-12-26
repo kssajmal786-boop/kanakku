@@ -156,9 +156,11 @@ export default {
     paymentMethod:  'கட்டண முறை',
     source:         'மூலம்',
     sources: {
-      gmail:   'Gmail',
-      manual:  'கைமுறை',
-      receipt: 'ரசீது',
+      gmail:     'Gmail',
+      sms:       'SMS',
+      manual:    'கைமுறை',
+      receipt:   'ரசீது',
+      statement: 'அறிக்கை',
     },
     types: {
       income:  'வருமானம்',

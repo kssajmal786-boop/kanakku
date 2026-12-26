@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Smart Finance SMS Companion</string>
+    <string name="disclosure_title">Financial SMS Access Disclosure</string>
+    <string name="disclosure_message">Smart Finance SMS Companion requests READ_SMS and RECEIVE_SMS permission solely to detect bank, UPI, card, and wallet transaction alerts on your device and sync those parsed transaction details to your Smart Finance account.\n\n• OTPs, verification codes, promotional messages, and personal conversations are ignored on-device and are never uploaded.\n• You can disable SMS tracking or disconnect this device at any time.\n• Raw SMS text is never stored permanently on our servers.</string>
+    <string name="disclosure_accept">Agree &amp; Continue</string>
+    <string name="disclosure_decline">Not Now</string>
+</resources>

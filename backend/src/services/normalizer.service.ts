@@ -29,7 +29,7 @@ import { logger } from '../utils/logger';
 
 const TransactionTypeEnum = z.enum(['income', 'expense', 'transfer']);
 const PaymentMethodEnum = z.enum(['upi', 'card', 'cash', 'bank', 'atm', 'netbanking', 'unknown']);
-const SourceEnum = z.enum(['gmail', 'manual', 'receipt', 'statement']);
+const SourceEnum = z.enum(['gmail', 'sms', 'manual', 'receipt', 'statement']);
 const ParseStatusEnum = z.enum(['success', 'partial', 'failed']);
 
 const CanonicalTransactionSchema = z.object({
@@ -41,6 +41,8 @@ const CanonicalTransactionSchema = z.object({
   category: z.string().min(1),
   paymentMethod: PaymentMethodEnum,
   source: SourceEnum,
+  sources: z.array(SourceEnum).optional(),
+  accountReference: z.string().max(32).nullable().optional(),
   description: z.string().min(1).max(500),
   merchant: z.string().max(100).nullable(),
   reference: z.string().max(50).nullable(),
@@ -105,6 +107,21 @@ export function normalizeTransaction(raw: Partial<CanonicalTransaction>): Partia
     }
   }
 
+  // Sources array: keep deduplicated list including primary source when provided
+  if (Array.isArray(clone.sources) && clone.sources.length > 0) {
+    const set = new Set<TransactionSource>(clone.sources);
+    if (clone.source) set.add(clone.source);
+    clone.sources = Array.from(set);
+  } else if (clone.source) {
+    clone.sources = [clone.source];
+  }
+
+  // Account reference: sanitize to masked last-4 format if present
+  if (typeof clone.accountReference === 'string') {
+    const cleaned = clone.accountReference.trim().toUpperCase().substring(0, 32);
+    clone.accountReference = cleaned || null;
+  }
+
   // Tags: deduplicate and sanitise
   if (Array.isArray(clone.tags)) {
     clone.tags = [...new Set(clone.tags.map((t) => String(t).trim().toLowerCase()))].filter(Boolean);
@@ -112,13 +129,17 @@ export function normalizeTransaction(raw: Partial<CanonicalTransaction>): Partia
     clone.tags = [];
   }
 
-  // Metadata: never allow raw email body in metadata passed to client
+  // Metadata: never allow raw email or SMS body in metadata passed to client
   if (clone.metadata && typeof clone.metadata === 'object') {
     const meta = { ...clone.metadata } as Record<string, unknown>;
     delete meta['body'];
     delete meta['textBody'];
     delete meta['htmlBody'];
     delete meta['combinedBody'];
+    delete meta['smsBody'];
+    delete meta['smsText'];
+    delete meta['rawText'];
+    delete meta['messageBody'];
     clone.metadata = meta;
   }
 

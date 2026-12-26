@@ -31,9 +31,17 @@ export async function getTransactions(filters = {}) {
     if (filters.type && filters.type !== 'all' && t.type !== filters.type) return false;
     if (filters.paymentMethod && filters.paymentMethod !== 'all' && t.paymentMethod !== filters.paymentMethod) return false;
     if (filters.category && filters.category !== 'all' && t.category !== filters.category) return false;
+    if (filters.source && filters.source !== 'all') {
+      const srcs = Array.isArray(t.sources) && t.sources.length > 0 ? t.sources : [t.source];
+      if (filters.source === 'both') {
+        if (!(srcs.includes('gmail') && srcs.includes('sms'))) return false;
+      } else if (!srcs.includes(filters.source)) {
+        return false;
+      }
+    }
     if (filters.query) {
       const q = filters.query.toLowerCase();
-      const haystack = `${t.merchant || ''} ${t.description || ''}`.toLowerCase();
+      const haystack = `${t.merchant || ''} ${t.description || ''} ${t.accountReference || ''}`.toLowerCase();
       if (!haystack.includes(q)) return false;
     }
     return true;
@@ -43,6 +51,7 @@ export async function getTransactions(filters = {}) {
 }
 
 function toUIShape(t) {
+  const sources = Array.isArray(t.sources) && t.sources.length > 0 ? t.sources : [t.source];
   return {
     id: t.id,
     category: t.category,
@@ -53,6 +62,12 @@ function toUIShape(t) {
     type: t.type,
     paymentMethod: t.paymentMethod,
     source: t.source,
+    sources,
+    accountReference: t.accountReference || t.metadata?.accountSuffix || null,
+    reference: t.reference || null,
+    confidence: t.confidence,
+    tags: t.tags || [],
+    metadata: t.metadata || {},
     note: t.note || '',
   };
 }

@@ -4,46 +4,62 @@
  * ─────────────────────────────────────────────────────────────────────────
  * The same financial transaction can arrive through multiple sources:
  *   • Gmail alert email
+ *   • Android SMS bank/UPI alert
  *   • Manual entry by the user
  *   • Uploaded receipt
  *   • Bank statement import (future)
  *
  * This engine:
- *   1. Assigns a confidence score to each potential duplicate pair
- *   2. Provides a clear reason for each decision
- *   3. Does NOT blindly merge — only marks duplicates, callers decide
+ *   1. Applies hard gates so distinct transactions are NEVER wrongly merged
+ *   2. Assigns a confidence score to each potential duplicate pair
+ *   3. Provides a clear reason for each decision
+ *   4. Exposes mergeTransactions() so matched cross-source records keep
+ *      ALL sources (e.g. ['gmail', 'sms']) and best metadata from each
  *
  * Signal weights used:
- *   Amount (exact)       → 40 pts
- *   Reference (exact)    → 35 pts  (highest single signal if present)
- *   Gmail Message ID     → 30 pts  (guaranteed unique if same email)
- *   Date (same day)      → 20 pts
+ *   Source message ID    → 35 pts  (same gmailMessageId or smsHash)
+ *   Reference (exact)    → 40 pts  (highest cross-source signal if present)
+ *   Amount (exact)       → 35 pts
+ *   Date (same day)      → 15 pts
+ *   Timestamp proximity  → +10 pts (≤10 min) / +5 pts (≤2 hrs)
+ *   Account suffix match → 15 pts  (same masked last-4 digits)
  *   Merchant (fuzzy)     → 15 pts
  *   Payment method       → 10 pts
  *
  * Thresholds:
  *   ≥ 85 pts → Definite duplicate   (confidence 1.0)
- *   ≥ 65 pts → Likely duplicate     (confidence 0.75 – 0.99)
- *   ≥ 45 pts → Possible duplicate   (confidence 0.50 – 0.74)
- *   <  45 pts → Not a duplicate
+ *   ≥ 70 pts → Likely duplicate     (confidence 0.75 – 0.99, ONLY with strong backing signal)
+ *   ≥ 50 pts → Possible duplicate   (confidence 0.50 – 0.74, review recommended)
+ *   <  50 pts → Not a duplicate
  * ─────────────────────────────────────────────────────────────────────────
  */
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.mergeTransactions = mergeTransactions;
 exports.checkDuplicate = checkDuplicate;
+exports.deduplicateAndMergeBatch = deduplicateAndMergeBatch;
 exports.deduplicateBatch = deduplicateBatch;
 const date_parser_1 = require("../parsers/date.parser");
 // ─── Signal scoring ───────────────────────────────────────────────────────────
 const SIGNALS = {
-    GMAIL_MESSAGE_ID: 30,
-    REFERENCE_EXACT: 35,
-    AMOUNT_EXACT: 40,
-    DATE_SAME_DAY: 20,
+    SOURCE_MESSAGE_ID: 35,
+    REFERENCE_EXACT: 40,
+    AMOUNT_EXACT: 35,
+    DATE_SAME_DAY: 15,
+    TIME_CLOSE_10M: 10,
+    TIME_CLOSE_2H: 5,
+    ACCOUNT_MATCH: 15,
     MERCHANT_FUZZY: 15,
     PAYMENT_METHOD: 10,
 };
 const THRESHOLD_DEFINITE = 85;
 const THRESHOLD_LIKELY = 70;
-const THRESHOLD_POSSIBLE = 45;
+const THRESHOLD_POSSIBLE = 50;
+const GENERIC_MERCHANT_NAMES = new Set([
+    'upi', 'payment', 'transfer', 'debit', 'credit', 'transaction',
+    'unknown', 'online', 'merchant', 'bank', 'card', 'wallet', 'upi payment',
+    'bank transfer', 'atm', 'cash', 'expense', 'income', 'phonepe', 'gpay',
+    'google pay', 'paytm', 'bhim',
+]);
 // ─── Fuzzy string match ───────────────────────────────────────────────────────
 /**
  * Simple normalised edit-distance similarity [0, 1].
@@ -75,78 +91,216 @@ function levenshtein(a, b) {
     }
     return dp[a.length][b.length];
 }
+function extractLast4(txn) {
+    const candidates = [
+        txn.accountReference,
+        txn.metadata?.accountSuffix,
+        txn.metadata?.cardLast4,
+    ];
+    for (const c of candidates) {
+        if (!c)
+            continue;
+        const m = String(c).match(/(\d{4})$/);
+        if (m)
+            return m[1];
+    }
+    return null;
+}
+function hasExplicitTime(dateStr) {
+    return /T\d{2}:\d{2}/.test(dateStr) && !/T00:00:00(\.000)?Z?$/.test(dateStr);
+}
+function isGenericMerchant(name) {
+    return GENERIC_MERCHANT_NAMES.has(name.toLowerCase().trim());
+}
 function scoreTransactionPair(incoming, existing) {
     const signals = [];
     let score = 0;
-    // Gmail Message ID — guaranteed unique; identical ID = same email
+    // Source message ID (Gmail message ID or SMS SHA-256 hash) — guaranteed unique
     const incomingMsgId = incoming.metadata?.gmailMessageId;
     const existingMsgId = existing.metadata?.gmailMessageId;
-    const isMsgIdMatch = !!(incomingMsgId && existingMsgId && incomingMsgId === existingMsgId);
-    if (isMsgIdMatch) {
-        score += SIGNALS.GMAIL_MESSAGE_ID;
-        signals.push({ name: 'gmail_message_id', points: SIGNALS.GMAIL_MESSAGE_ID, matched: true });
+    const isGmailIdMatch = !!(incomingMsgId && existingMsgId && incomingMsgId === existingMsgId);
+    const incomingSmsHash = incoming.metadata?.smsHash;
+    const existingSmsHash = existing.metadata?.smsHash;
+    const isSmsHashMatch = !!(incomingSmsHash && existingSmsHash && incomingSmsHash === existingSmsHash);
+    const isSourceIdMatch = isGmailIdMatch || isSmsHashMatch;
+    if (isSourceIdMatch) {
+        score += SIGNALS.SOURCE_MESSAGE_ID;
+        signals.push({
+            name: isGmailIdMatch ? 'gmail_message_id' : 'sms_hash',
+            points: SIGNALS.SOURCE_MESSAGE_ID,
+            matched: true,
+        });
     }
-    else {
-        signals.push({ name: 'gmail_message_id', points: 0, matched: false });
+    // Reference number (exact match OR hard conflict)
+    const inRef = incoming.reference?.trim().toUpperCase() || null;
+    const exRef = existing.reference?.trim().toUpperCase() || null;
+    const isRefMatch = !!(inRef && exRef && inRef === exRef);
+    if (inRef && exRef && inRef !== exRef && !isSourceIdMatch) {
+        // Hard gate: two distinct reference numbers mean two distinct transactions
+        return { score: 0, signals, hasStrongBacking: false };
     }
-    // Reference number
-    const isRefMatch = !!(incoming.reference &&
-        existing.reference &&
-        incoming.reference.toUpperCase() === existing.reference.toUpperCase());
     if (isRefMatch) {
         score += SIGNALS.REFERENCE_EXACT;
         signals.push({ name: 'reference_exact', points: SIGNALS.REFERENCE_EXACT, matched: true });
     }
-    else {
-        signals.push({ name: 'reference_exact', points: 0, matched: false });
-    }
-    // Amount (exact match in paise)
-    const isAmountMatch = incoming.amount === existing.amount && incoming.currency === existing.currency;
+    // Amount (exact match in paise, same currency)
+    const isAmountMatch = incoming.amount === existing.amount &&
+        (incoming.currency || 'INR') === (existing.currency || 'INR');
     if (isAmountMatch) {
         score += SIGNALS.AMOUNT_EXACT;
         signals.push({ name: 'amount_exact', points: SIGNALS.AMOUNT_EXACT, matched: true });
     }
-    else {
-        signals.push({ name: 'amount_exact', points: 0, matched: false });
+    // Hard gate: different amounts can never be a duplicate (unless same email/SMS id)
+    if (!isSourceIdMatch && !isAmountMatch) {
+        return { score: 0, signals, hasStrongBacking: false };
     }
-    // Hard gate: If not same message ID, different amounts can never be a duplicate!
-    if (!isMsgIdMatch && !isAmountMatch) {
-        return { score: 0, signals };
+    // Hard gate: incompatible transaction types (e.g. debit vs credit/refund)
+    if (!isSourceIdMatch &&
+        incoming.type &&
+        existing.type &&
+        incoming.type !== existing.type) {
+        return { score: 0, signals, hasStrongBacking: false };
     }
-    // Date (same calendar day)
+    // Account suffix / masked account reference match or conflict
+    const inLast4 = extractLast4(incoming);
+    const exLast4 = extractLast4(existing);
+    const isAccountMatch = !!(inLast4 && exLast4 && inLast4 === exLast4);
+    if (inLast4 && exLast4 && inLast4 !== exLast4 && !isSourceIdMatch && !isRefMatch) {
+        // Hard gate: clearly different bank accounts/cards
+        return { score: 0, signals, hasStrongBacking: false };
+    }
+    if (isAccountMatch) {
+        score += SIGNALS.ACCOUNT_MATCH;
+        signals.push({ name: 'account_match', points: SIGNALS.ACCOUNT_MATCH, matched: true });
+    }
+    // Date & timestamp proximity
     const incomingDay = (0, date_parser_1.toDateOnly)(incoming.date);
     const existingDay = (0, date_parser_1.toDateOnly)(existing.date);
+    let isCloseTimestamp = false;
     if (incomingDay === existingDay) {
         score += SIGNALS.DATE_SAME_DAY;
         signals.push({ name: 'date_same_day', points: SIGNALS.DATE_SAME_DAY, matched: true });
+        if (hasExplicitTime(incoming.date) && hasExplicitTime(existing.date)) {
+            const diffMs = Math.abs(new Date(incoming.date).getTime() - new Date(existing.date).getTime());
+            if (diffMs <= 10 * 60 * 1000) {
+                score += SIGNALS.TIME_CLOSE_10M;
+                isCloseTimestamp = true;
+                signals.push({ name: 'time_close_10m', points: SIGNALS.TIME_CLOSE_10M, matched: true });
+            }
+            else if (diffMs <= 2 * 60 * 60 * 1000) {
+                score += SIGNALS.TIME_CLOSE_2H;
+                signals.push({ name: 'time_close_2h', points: SIGNALS.TIME_CLOSE_2H, matched: true });
+            }
+        }
     }
     else {
-        signals.push({ name: 'date_same_day', points: 0, matched: false });
+        const dayDiffMs = Math.abs(new Date(incomingDay).getTime() - new Date(existingDay).getTime());
+        const dayDiff = Math.round(dayDiffMs / (24 * 60 * 60 * 1000));
+        if (dayDiff === 1 && isRefMatch) {
+            // Bank email/SMS settlement can cross midnight when ref matches
+            score += Math.round(SIGNALS.DATE_SAME_DAY * 0.6);
+            signals.push({ name: 'date_adjacent_ref', points: Math.round(SIGNALS.DATE_SAME_DAY * 0.6), matched: true });
+        }
+        else if (dayDiff > 1 && !isSourceIdMatch && !isRefMatch) {
+            score -= 15;
+        }
     }
-    // Merchant fuzzy match
+    // Merchant fuzzy match & conflict guard
+    let isMerchantMatch = false;
     if (incoming.merchant && existing.merchant) {
+        const inGeneric = isGenericMerchant(incoming.merchant);
+        const exGeneric = isGenericMerchant(existing.merchant);
         const similarity = stringSimilarity(incoming.merchant, existing.merchant);
-        if (similarity >= 0.8) {
+        if (!inGeneric && !exGeneric && similarity < 0.45 && !isSourceIdMatch && !isRefMatch) {
+            // Hard gate: two clearly different specific merchants (e.g., Swiggy vs Zomato)
+            return { score: 0, signals, hasStrongBacking: false };
+        }
+        if (similarity >= 0.75) {
             const pts = Math.round(SIGNALS.MERCHANT_FUZZY * similarity);
             score += pts;
+            isMerchantMatch = !inGeneric && !exGeneric;
             signals.push({ name: 'merchant_fuzzy', points: pts, matched: true });
         }
-        else {
-            signals.push({ name: 'merchant_fuzzy', points: 0, matched: false });
-        }
-    }
-    else {
-        signals.push({ name: 'merchant_fuzzy', points: 0, matched: false });
     }
     // Payment method
-    if (incoming.paymentMethod === existing.paymentMethod) {
+    if (incoming.paymentMethod &&
+        existing.paymentMethod &&
+        incoming.paymentMethod !== 'unknown' &&
+        incoming.paymentMethod === existing.paymentMethod) {
         score += SIGNALS.PAYMENT_METHOD;
         signals.push({ name: 'payment_method', points: SIGNALS.PAYMENT_METHOD, matched: true });
     }
-    else {
-        signals.push({ name: 'payment_method', points: 0, matched: false });
-    }
-    return { score, signals };
+    const hasStrongBacking = isSourceIdMatch ||
+        isRefMatch ||
+        isMerchantMatch ||
+        isAccountMatch ||
+        isCloseTimestamp;
+    return { score: Math.max(0, score), signals, hasStrongBacking };
+}
+// ─── Cross-Source Merge Helper ────────────────────────────────────────────────
+/**
+ * Merge a matched duplicate transaction into the existing canonical record,
+ * preserving BOTH sources (e.g. ['gmail', 'sms']) and filling missing fields.
+ * Never mutates either input.
+ */
+function mergeTransactions(existing, incoming) {
+    const sourceSet = new Set([
+        ...(existing.sources ?? [existing.source]),
+        ...(incoming.sources ?? [incoming.source]),
+    ]);
+    const incomingMoreConfident = (incoming.confidence ?? 0) > (existing.confidence ?? 0);
+    const mergedMerchant = existing.merchant && incoming.merchant
+        ? (isGenericMerchant(existing.merchant) && !isGenericMerchant(incoming.merchant)
+            ? incoming.merchant
+            : incomingMoreConfident && !isGenericMerchant(incoming.merchant)
+                ? incoming.merchant
+                : existing.merchant)
+        : (existing.merchant || incoming.merchant || null);
+    const mergedCategory = existing.category && existing.category !== 'uncategorized' && existing.category !== 'other'
+        ? existing.category
+        : (incoming.category || existing.category);
+    const mergedPaymentMethod = existing.paymentMethod && existing.paymentMethod !== 'unknown'
+        ? existing.paymentMethod
+        : (incoming.paymentMethod || existing.paymentMethod);
+    const mergedFromIds = Array.from(new Set([
+        ...(existing.metadata?.mergedFromIds ?? []),
+        ...(incoming.id !== existing.id ? [incoming.id] : []),
+    ]));
+    const tagSet = new Set([
+        ...(existing.tags ?? []),
+        ...(incoming.tags ?? []),
+    ]);
+    return {
+        ...existing,
+        merchant: mergedMerchant,
+        description: mergedMerchant && isGenericMerchant(existing.description)
+            ? incoming.description
+            : existing.description,
+        category: mergedCategory,
+        paymentMethod: mergedPaymentMethod,
+        reference: existing.reference || incoming.reference || null,
+        accountReference: existing.accountReference || incoming.accountReference || null,
+        confidence: Math.max(existing.confidence ?? 0, incoming.confidence ?? 0),
+        parseStatus: existing.parseStatus === 'success' || incoming.parseStatus === 'success'
+            ? 'success'
+            : existing.parseStatus,
+        sources: Array.from(sourceSet),
+        tags: Array.from(tagSet),
+        metadata: {
+            ...incoming.metadata,
+            ...existing.metadata,
+            gmailMessageId: existing.metadata?.gmailMessageId || incoming.metadata?.gmailMessageId,
+            smsHash: existing.metadata?.smsHash || incoming.metadata?.smsHash,
+            smsSenderHeader: existing.metadata?.smsSenderHeader || incoming.metadata?.smsSenderHeader,
+            bankName: existing.metadata?.bankName || incoming.metadata?.bankName,
+            accountSuffix: existing.metadata?.accountSuffix || incoming.metadata?.accountSuffix,
+            cardLast4: existing.metadata?.cardLast4 || incoming.metadata?.cardLast4,
+            upiVpa: existing.metadata?.upiVpa || incoming.metadata?.upiVpa,
+            availableBalance: existing.metadata?.availableBalance ?? incoming.metadata?.availableBalance,
+            mergedFromIds: mergedFromIds.length ? mergedFromIds : undefined,
+            needsReview: false,
+        },
+    };
 }
 // ─── Public API ───────────────────────────────────────────────────────────────
 /**
@@ -156,6 +310,7 @@ function checkDuplicate(incoming, existingTransactions) {
     let bestScore = 0;
     let bestMatchId = null;
     let bestReason = '';
+    let bestHasStrongBacking = false;
     for (const existing of existingTransactions) {
         // Skip if same ID (already deduplicated)
         if (existing.id === incoming.id) {
@@ -166,15 +321,16 @@ function checkDuplicate(incoming, existingTransactions) {
                 reason: 'Identical transaction ID',
             };
         }
-        const { score, signals } = scoreTransactionPair(incoming, existing);
+        const { score, signals, hasStrongBacking } = scoreTransactionPair(incoming, existing);
         if (score > bestScore) {
             bestScore = score;
             bestMatchId = existing.id;
+            bestHasStrongBacking = hasStrongBacking;
             const matchedSignals = signals.filter((s) => s.matched).map((s) => s.name);
             bestReason = `Matched signals: ${matchedSignals.join(', ')} (score: ${score})`;
         }
     }
-    if (bestScore >= THRESHOLD_DEFINITE) {
+    if (bestScore >= THRESHOLD_DEFINITE && bestHasStrongBacking) {
         return {
             isDuplicate: true,
             confidence: 1.0,
@@ -182,8 +338,8 @@ function checkDuplicate(incoming, existingTransactions) {
             reason: bestReason,
         };
     }
-    if (bestScore >= THRESHOLD_LIKELY) {
-        const confidence = 0.75 + ((bestScore - THRESHOLD_LIKELY) / (THRESHOLD_DEFINITE - THRESHOLD_LIKELY)) * 0.24;
+    if (bestScore >= THRESHOLD_LIKELY && bestHasStrongBacking) {
+        const confidence = 0.75 + ((Math.min(bestScore, THRESHOLD_DEFINITE) - THRESHOLD_LIKELY) / (THRESHOLD_DEFINITE - THRESHOLD_LIKELY)) * 0.24;
         return {
             isDuplicate: true,
             confidence: Math.min(0.99, confidence),
@@ -192,10 +348,10 @@ function checkDuplicate(incoming, existingTransactions) {
         };
     }
     if (bestScore >= THRESHOLD_POSSIBLE) {
-        // Possible — flag for review but don't mark as definite duplicate
-        const confidence = 0.5 + ((bestScore - THRESHOLD_POSSIBLE) / (THRESHOLD_LIKELY - THRESHOLD_POSSIBLE)) * 0.24;
+        // Possible — flag for review, NEVER auto-merge
+        const confidence = 0.5 + ((Math.min(bestScore, THRESHOLD_LIKELY) - THRESHOLD_POSSIBLE) / (THRESHOLD_LIKELY - THRESHOLD_POSSIBLE)) * 0.24;
         return {
-            isDuplicate: false, // Let the client decide
+            isDuplicate: false,
             confidence,
             matchedId: bestMatchId,
             reason: `Possible duplicate (score: ${bestScore}) — review recommended`,
@@ -206,6 +362,60 @@ function checkDuplicate(incoming, existingTransactions) {
         confidence: 0,
         matchedId: null,
         reason: 'No duplicate found',
+    };
+}
+/**
+ * Deduplicate a batch of incoming transactions against each other
+ * AND against an optional list of existing transactions, returning
+ * updated merged records when cross-source duplicates match.
+ */
+function deduplicateAndMergeBatch(incoming, existing = []) {
+    const accepted = [];
+    const mergedMap = new Map();
+    const possibleDuplicates = [];
+    const duplicateDetails = [];
+    let duplicatesSkipped = 0;
+    const existingById = new Map(existing.map((t) => [t.id, t]));
+    for (const txn of incoming) {
+        const vsExisting = checkDuplicate(txn, existing);
+        if (vsExisting.isDuplicate && vsExisting.confidence >= 0.75 && vsExisting.matchedId) {
+            const target = mergedMap.get(vsExisting.matchedId) || existingById.get(vsExisting.matchedId);
+            if (target) {
+                mergedMap.set(target.id, mergeTransactions(target, txn));
+            }
+            duplicatesSkipped++;
+            duplicateDetails.push({ incomingId: txn.id, reason: vsExisting.reason, matchedId: vsExisting.matchedId });
+            continue;
+        }
+        const vsBatch = checkDuplicate(txn, accepted);
+        if (vsBatch.isDuplicate && vsBatch.confidence >= 0.75 && vsBatch.matchedId) {
+            const idx = accepted.findIndex((t) => t.id === vsBatch.matchedId);
+            if (idx >= 0) {
+                accepted[idx] = mergeTransactions(accepted[idx], txn);
+            }
+            duplicatesSkipped++;
+            duplicateDetails.push({ incomingId: txn.id, reason: vsBatch.reason, matchedId: vsBatch.matchedId });
+            continue;
+        }
+        if (vsExisting.matchedId && vsExisting.confidence >= 0.5) {
+            possibleDuplicates.push({
+                incoming: txn,
+                matchedId: vsExisting.matchedId,
+                confidence: vsExisting.confidence,
+                reason: vsExisting.reason,
+            });
+        }
+        accepted.push({
+            ...txn,
+            sources: txn.sources && txn.sources.length > 0 ? txn.sources : [txn.source],
+        });
+    }
+    return {
+        unique: accepted,
+        merged: Array.from(mergedMap.values()),
+        possibleDuplicates,
+        duplicatesSkipped,
+        duplicateDetails,
     };
 }
 /**

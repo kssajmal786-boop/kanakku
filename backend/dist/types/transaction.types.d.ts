@@ -16,7 +16,8 @@
  */
 export type TransactionType = 'income' | 'expense' | 'transfer';
 export type PaymentMethod = 'upi' | 'card' | 'cash' | 'bank' | 'atm' | 'netbanking' | 'unknown';
-export type TransactionSource = 'gmail' | 'manual' | 'receipt' | 'statement';
+export type TransactionSource = 'gmail' | 'sms' | 'manual' | 'receipt' | 'statement';
+export type SmsTransactionKind = 'debit' | 'credit' | 'refund' | 'reversal' | 'failed';
 export type ParseStatus = 'success' | 'partial' | 'failed';
 export type TransactionCategory = 'food' | 'transport' | 'shopping' | 'entertainment' | 'health' | 'education' | 'utilities' | 'rent' | 'salary' | 'investment' | 'atm_withdrawal' | 'bank_transfer' | 'upi_transfer' | 'refund' | 'subscription' | 'insurance' | 'tax' | 'other' | 'uncategorized';
 export interface CanonicalTransaction {
@@ -34,8 +35,12 @@ export interface CanonicalTransaction {
     category: TransactionCategory;
     /** How the money moved */
     paymentMethod: PaymentMethod;
-    /** Where this transaction record originated */
+    /** Where this transaction record originated (primary source for backward compatibility) */
     source: TransactionSource;
+    /** All sources that confirmed this transaction (e.g. ['gmail', 'sms']) */
+    sources?: TransactionSource[];
+    /** Masked account or card reference (e.g. 'XXXX1234', last 4 digits only) */
+    accountReference?: string | null;
     /** Human-readable description (sanitised) */
     description: string;
     /** Merchant / payee name (null if unknown) */
@@ -68,6 +73,16 @@ export interface CanonicalTransaction {
 export interface TransactionMetadata {
     /** Gmail message ID (non-sensitive identifier, used for dedup only) */
     gmailMessageId?: string;
+    /** SHA-256 hash of financial SMS (non-sensitive dedup key, NO raw body) */
+    smsHash?: string;
+    /** Bank/payment SMS sender header (e.g. 'VM-HDFCBK', never personal phone numbers) */
+    smsSenderHeader?: string;
+    /** Detected SMS transaction kind before mapping to canonical type */
+    smsTransactionKind?: SmsTransactionKind;
+    /** True when parser confidence is low and user confirmation is recommended */
+    needsReview?: boolean;
+    /** IDs of duplicate records merged into this canonical transaction */
+    mergedFromIds?: string[];
     /** Gmail thread ID */
     gmailThreadId?: string;
     /** Sender email of the originating Gmail message */
@@ -85,7 +100,7 @@ export interface TransactionMetadata {
     /** Raw email subject (sanitised – no financial data) */
     emailSubject?: string;
     /** Extraction engine used (gemini or regex) */
-    extractionMethod?: 'gemini' | 'regex';
+    extractionMethod?: 'gemini' | 'regex' | 'sms_regex' | 'sms_gemini';
     /** Reason provided by Gemini when confidence is low or special handling needed */
     geminiReason?: string;
     /** Any parser-specific notes (for debugging / improvement) */
@@ -104,7 +119,13 @@ export interface DeduplicationSignal {
     merchant: string | null;
     reference: string | null;
     paymentMethod: PaymentMethod;
+    type?: TransactionType;
+    accountReference?: string | null;
+    accountSuffix?: string | null;
+    source?: TransactionSource;
+    sources?: TransactionSource[];
     gmailMessageId?: string;
+    smsHash?: string;
 }
 export interface DeduplicationResult {
     isDuplicate: boolean;

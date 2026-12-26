@@ -113,8 +113,8 @@ export function extractReference(text: string): string | null {
 export function extractAccountSuffix(text: string): string | null {
   const patterns = [
     /(?:a(?:ccount)?|ac|a\/c)\s*(?:no\.?|number)?\s*(?:[X*]{2,}\s*)?(\d{4})\b/i,
-    /(?:card|debit card|credit card)\s*(?:no\.?|number)?\s*(?:[X*]{4,}\s*)+(\d{4})\b/i,
-    /[Xx*]{4,}(\d{4})\b/,
+    /(?:card|debit card|credit card)\s*(?:no\.?|number|ending(?:\s+in)?)?\s*(?:[X*]{2,}\s*)*(\d{4})\b/i,
+    /[Xx*]{2,}(\d{4})\b/,
   ];
 
   for (const pattern of patterns) {

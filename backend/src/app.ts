@@ -23,6 +23,7 @@ import { errorHandler, notFoundHandler } from './middleware/error.middleware';
 import healthRouter from './routes/health.routes';
 import authRouter from './routes/auth.routes';
 import gmailRouter from './routes/gmail.routes';
+import smsRouter from './routes/sms.routes';
 import transactionsRouter from './routes/transactions.routes';
 import aiRouter from './routes/ai.routes';
 
@@ -110,6 +111,7 @@ export function createApp(): Application {
   apiRouter.use('/health', healthRouter);
   apiRouter.use('/auth', authRouter);
   apiRouter.use('/gmail', gmailRouter);
+  apiRouter.use('/sms', smsRouter);
   apiRouter.use('/transactions', transactionsRouter);
   apiRouter.use('/ai', aiRouter);
 
@@ -154,6 +156,7 @@ export function createApp(): Application {
         _req.path.startsWith('/api') ||
         _req.path.startsWith('/auth') ||
         _req.path.startsWith('/gmail') ||
+        _req.path.startsWith('/sms') ||
         _req.path.startsWith('/ai')
       ) {
         return next();

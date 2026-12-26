@@ -6,7 +6,17 @@
 import { t, getLang, setLang } from '../i18n.js';
 import { getState, setState, resetState, clearSession, persistSession } from '../store.js';
 import { getDB, setCurrentUser } from '../services/db.js';
-import { initiateGmailConnect, getGmailConnectionStatus, disconnectGmailConnection, updateUserProfile } from '../services/apiClient.js';
+import {
+  initiateGmailConnect,
+  getGmailConnectionStatus,
+  disconnectGmailConnection,
+  updateUserProfile,
+  getSmsStatus,
+  registerSmsDevice,
+  revokeSmsDevice,
+  updateSmsSettings,
+} from '../services/apiClient.js';
+import { syncPendingSmsTransactions } from '../services/smsSync.js';
 import { getSavedTheme, applyTheme, resetThemeOnLogout } from '../services/theme.js';
 import { CURRENCIES, getCurrentCurrency, setCurrency, resetCurrencyOnLogout } from '../services/currency.js';
 
@@ -31,6 +41,7 @@ export function renderSettings(container) {
     { id: 'appearance', icon: '🎨', label: 'Appearance' },
     { id: 'finance',    icon: '💳', label: 'Finance' },
     { id: 'gmail',      icon: '📧', label: 'Gmail Sync' },
+    { id: 'sms',        icon: '💬', label: 'SMS Sync' },
     { id: 'ai',         icon: '🤖', label: 'AI Assistant' },
     { id: 'account',    icon: '⚙️', label: 'Account & Data' },
   ];
@@ -112,6 +123,9 @@ export function renderSettings(container) {
   if (_activeSettingsCategory === 'gmail') {
     loadGmailConnectionSection(container);
   }
+  if (_activeSettingsCategory === 'sms') {
+    loadSmsConnectionSection(container);
+  }
 }
 
 // ─── Category Content Renderer ────────────────────────────────
@@ -126,6 +140,8 @@ function renderCategoryContent(cat, user, lang, currentTheme, currentCurrency, i
       return renderFinanceCategory(currentCurrency);
     case 'gmail':
       return renderGmailCategory();
+    case 'sms':
+      return renderSmsCategory();
     case 'ai':
       return renderAICategory();
     case 'account':
@@ -330,6 +346,216 @@ function renderGmailCategory() {
       </div>
     </div>
   `;
+}
+
+// ─── 4b. SMS Sync Category ────────────────────────────────────
+
+function renderSmsCategory() {
+  return `
+    <div class="animate-fade-in-up">
+      <div style="margin-bottom:var(--space-5);">
+        <h2 style="font-size:var(--text-lg);font-weight:var(--weight-bold);color:var(--color-text-primary);">SMS Integration</h2>
+        <p style="font-size:var(--text-xs);color:var(--color-text-muted);margin-top:2px;">
+          Android companion SMS transaction detection with Gmail duplicate merging
+        </p>
+      </div>
+
+      <div class="console-panel" style="padding:var(--space-4);margin-bottom:var(--space-4);border-left:3px solid var(--color-flow);">
+        <div class="text-xs font-semibold" style="color:var(--color-text-primary);margin-bottom:4px;">🔒 Privacy Notice</div>
+        <div class="text-xs text-muted">
+          Browsers cannot read Android SMS directly. Connect the Smart Finance Android companion app to detect bank, UPI, and card alerts on-device. OTPs, promotional texts, and personal chats are ignored and never uploaded.
+        </div>
+      </div>
+
+      <div class="settings-group" id="sms-connection-section">
+        <div class="settings-item" style="cursor:default;">
+          <div class="settings-item-left">
+            <div class="settings-icon" style="background:rgba(102,112,133,0.1);color:var(--color-text-muted);">💬</div>
+            <div>
+              <div class="settings-label">SMS Transaction Tracking</div>
+              <div class="settings-desc">Checking status…</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+async function loadSmsConnectionSection(container) {
+  const section = container.querySelector('#sms-connection-section');
+  if (!section) return;
+
+  try {
+    const status = await getSmsStatus();
+    renderSmsSection(container, status);
+  } catch (err) {
+    section.innerHTML = `
+      <div class="settings-item" style="cursor:default;">
+        <div class="settings-item-left">
+          <div class="settings-icon" style="background:rgba(220,38,38,0.1);color:var(--color-danger);">💬</div>
+          <div>
+            <div class="settings-label">SMS Transaction Tracking</div>
+            <div class="settings-desc">Could not load SMS integration status (${escapeHtml(err.message)}).</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+}
+
+function renderSmsSection(container, status, newTokenInfo = null) {
+  const section = container.querySelector('#sms-connection-section');
+  if (!section) return;
+
+  const devices = status.connectedDevices || [];
+  const hasDevice = devices.length > 0;
+  const permBadgeClass = status.permissionStatus === 'granted' ? 'badge-success' : status.permissionStatus === 'denied' ? 'badge-danger' : 'badge-neutral';
+  const permLabel = status.permissionStatus === 'granted' ? 'Granted' : status.permissionStatus === 'denied' ? 'Denied' : 'Not Requested';
+  const lastSync = status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString('en-IN') : 'Never';
+
+  section.innerHTML = `
+    <!-- Tracking Toggle -->
+    <div class="settings-item" style="cursor:default;">
+      <div class="settings-item-left">
+        <div class="settings-icon" style="background:rgba(14,124,123,0.1);color:var(--color-flow);">📲</div>
+        <div>
+          <div class="settings-label">SMS Tracking Status</div>
+          <div class="settings-desc">
+            <span class="badge ${status.trackingEnabled ? 'badge-success' : 'badge-neutral'}" style="font-size:10px;">
+              ${status.trackingEnabled ? 'Active' : 'Disabled'}
+            </span>
+            <span class="badge ${permBadgeClass}" style="font-size:10px;margin-left:6px;">
+              Permission: ${permLabel}
+            </span>
+          </div>
+        </div>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="toggle-sms-tracking" ${status.trackingEnabled ? 'checked' : ''} />
+        <span class="toggle-slider"></span>
+      </label>
+    </div>
+
+    <!-- Sync Metrics -->
+    <div class="settings-item" style="flex-direction:column;align-items:stretch;gap:var(--space-3);cursor:default;">
+      <div class="grid-2" style="gap:var(--space-3);">
+        <div class="console-panel" style="padding:var(--space-3);">
+          <div class="console-eyebrow">TRANSACTIONS DETECTED</div>
+          <div class="text-lg font-bold font-mono" style="margin-top:2px;">${status.transactionsDetected || 0}</div>
+        </div>
+        <div class="console-panel" style="padding:var(--space-3);">
+          <div class="console-eyebrow">DUPLICATES PREVENTED</div>
+          <div class="text-lg font-bold font-mono" style="margin-top:2px;">${status.duplicatesPrevented || 0}</div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--space-2);">
+        <span class="text-xs text-muted">Last sync: <strong>${escapeHtml(lastSync)}</strong>${status.pendingCount ? ` · ${status.pendingCount} pending import` : ''}</span>
+        <button class="btn btn-primary btn-sm" id="btn-sms-sync-now" style="font-size:var(--text-xs);padding:var(--space-1) var(--space-3);">
+          🔄 Sync Now
+        </button>
+      </div>
+    </div>
+
+    <!-- One-time Device Token Banner -->
+    ${newTokenInfo ? `
+      <div class="settings-item" style="flex-direction:column;align-items:stretch;gap:var(--space-2);background:rgba(14,124,123,0.06);cursor:default;">
+        <div class="text-xs font-bold" style="color:var(--color-flow);">Device Registered — Copy Token Into Android App (Shown Once)</div>
+        <code style="font-size:11px;word-break:break-all;padding:8px;border-radius:6px;background:var(--color-bg-elevated);border:1px solid var(--color-border);">${escapeHtml(newTokenInfo.deviceToken)}</code>
+        <div class="text-xs text-muted">Paste this scoped device token into the Smart Finance Android SMS Companion app under Device Pairing. Do not share it.</div>
+      </div>
+    ` : ''}
+
+    <!-- Connected Devices -->
+    <div class="settings-item" style="flex-direction:column;align-items:stretch;gap:var(--space-3);cursor:default;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap;">
+        <div>
+          <div class="settings-label">Connected Android Devices</div>
+          <div class="settings-desc">${hasDevice ? `${devices.length} device(s) paired` : 'No Android device connected yet'}</div>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="btn-sms-connect-device" style="font-size:var(--text-xs);padding:var(--space-2) var(--space-3);">
+          + Connect Android Device
+        </button>
+      </div>
+      ${devices.map(d => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:var(--space-3);border-radius:var(--radius-lg);border:1px solid var(--color-border);flex-wrap:wrap;">
+          <div>
+            <div class="text-sm font-semibold">📱 ${escapeHtml(d.deviceName)}</div>
+            <div class="text-xs text-muted">
+              ${escapeHtml(d.platform)}${d.appVersion ? ` v${escapeHtml(d.appVersion)}` : ''} · Last seen: ${d.lastSeenAt ? escapeHtml(new Date(d.lastSeenAt).toLocaleString('en-IN')) : 'Never'}
+            </div>
+          </div>
+          <button class="btn btn-secondary btn-sm" data-revoke-device="${escapeHtml(d.id)}" style="font-size:11px;color:var(--color-danger);">
+            Disconnect Device
+          </button>
+        </div>
+      `).join('')}
+    </div>
+  `;
+
+  section.querySelector('#toggle-sms-tracking')?.addEventListener('change', async (e) => {
+    const enabled = e.target.checked;
+    try {
+      const updated = await updateSmsSettings({ trackingEnabled: enabled });
+      import('../app.js').then(m => m.showToast?.('success', enabled ? 'SMS tracking enabled.' : 'SMS tracking disabled.'));
+      renderSmsSection(container, updated);
+    } catch (err) {
+      e.target.checked = !enabled;
+      import('../app.js').then(m => m.showToast?.('error', err.message || 'Could not update SMS tracking setting'));
+    }
+  });
+
+  section.querySelector('#btn-sms-sync-now')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Syncing…';
+    try {
+      const res = await syncPendingSmsTransactions();
+      const updated = await getSmsStatus();
+      import('../app.js').then(m => m.showToast?.(
+        'success',
+        res.pulled === 0
+          ? 'No new SMS transactions waiting.'
+          : `Imported ${res.added} new, merged ${res.merged} duplicate(s) with Gmail/existing.`
+      ));
+      renderSmsSection(container, updated);
+    } catch (err) {
+      import('../app.js').then(m => m.showToast?.('error', err.message || 'SMS sync failed'));
+      btn.disabled = false;
+      btn.textContent = '🔄 Sync Now';
+    }
+  });
+
+  section.querySelector('#btn-sms-connect-device')?.addEventListener('click', async (e) => {
+    const name = window.prompt('Enter a label for your Android device:', 'My Android Phone');
+    if (!name || !name.trim()) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const reg = await registerSmsDevice({ deviceName: name.trim(), platform: 'android' });
+      const updated = await getSmsStatus();
+      import('../app.js').then(m => m.showToast?.('success', 'Android device registered! Copy the pairing token below.'));
+      renderSmsSection(container, updated, reg);
+    } catch (err) {
+      import('../app.js').then(m => m.showToast?.('error', err.message || 'Could not register device'));
+      btn.disabled = false;
+    }
+  });
+
+  section.querySelectorAll('[data-revoke-device]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const deviceId = btn.dataset.revokeDevice;
+      if (!window.confirm('Disconnect this Android device? It will immediately stop syncing SMS alerts.')) return;
+      try {
+        await revokeSmsDevice(deviceId);
+        const updated = await getSmsStatus();
+        import('../app.js').then(m => m.showToast?.('success', 'Device disconnected.'));
+        renderSmsSection(container, updated);
+      } catch (err) {
+        import('../app.js').then(m => m.showToast?.('error', err.message || 'Could not disconnect device'));
+      }
+    });
+  });
 }
 
 // ─── 5. AI Assistant Category ─────────────────────────────────

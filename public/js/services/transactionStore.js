@@ -53,6 +53,17 @@ export async function updateTransaction(id, changes) {
 }
 
 /**
+ * Upsert a merged cross-source transaction (e.g., Gmail + SMS).
+ */
+export async function upsertMergedTransaction(txn) {
+  const db = getDB();
+  await db.transactions.put({
+    ...txn,
+    updatedAt: new Date().toISOString(),
+  });
+}
+
+/**
  * Soft-delete a transaction (marks as deleted, does not remove).
  * For permanent deletion, use hardDeleteTransaction.
  */
@@ -136,9 +147,14 @@ export async function getDedupSignals() {
     amount: t.amount,
     date: t.date.substring(0, 10),
     paymentMethod: t.paymentMethod,
+    type: t.type,
+    source: t.source,
+    sources: Array.isArray(t.sources) ? t.sources : [t.source],
+    accountReference: t.accountReference || null,
     reference: t.reference,
     merchant: t.merchant,
     gmailMessageId: t.metadata?.gmailMessageId,
+    smsHash: t.metadata?.smsHash,
   }));
 }
 

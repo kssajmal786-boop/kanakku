@@ -26,6 +26,7 @@ const error_middleware_1 = require("./middleware/error.middleware");
 const health_routes_1 = __importDefault(require("./routes/health.routes"));
 const auth_routes_1 = __importDefault(require("./routes/auth.routes"));
 const gmail_routes_1 = __importDefault(require("./routes/gmail.routes"));
+const sms_routes_1 = __importDefault(require("./routes/sms.routes"));
 const transactions_routes_1 = __importDefault(require("./routes/transactions.routes"));
 const ai_routes_1 = __importDefault(require("./routes/ai.routes"));
 const isServerless = !!(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
@@ -96,6 +97,7 @@ function createApp() {
     apiRouter.use('/health', health_routes_1.default);
     apiRouter.use('/auth', auth_routes_1.default);
     apiRouter.use('/gmail', gmail_routes_1.default);
+    apiRouter.use('/sms', sms_routes_1.default);
     apiRouter.use('/transactions', transactions_routes_1.default);
     apiRouter.use('/ai', ai_routes_1.default);
     app.use(apiRouter);
@@ -135,6 +137,7 @@ function createApp() {
             if (_req.path.startsWith('/api') ||
                 _req.path.startsWith('/auth') ||
                 _req.path.startsWith('/gmail') ||
+                _req.path.startsWith('/sms') ||
                 _req.path.startsWith('/ai')) {
                 return next();
             }

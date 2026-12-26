@@ -28,6 +28,10 @@
       "destination": "/api/index"
     },
     {
+      "source": "/sms/:path*",
+      "destination": "/api/index"
+    },
+    {
       "source": "/transactions/:path*",
       "destination": "/api/index"
     },

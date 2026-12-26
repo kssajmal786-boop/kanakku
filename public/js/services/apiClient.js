@@ -328,6 +328,48 @@ export async function saveGmailSyncSettings(settings) {
   return api.post('/gmail/sync/settings', settings);
 }
 
+// ─── SMS Integration (Android companion + ephemeral relay) ─────
+
+export async function getSmsStatus() {
+  return api.get('/sms/status');
+}
+
+export async function registerSmsDevice(payload) {
+  return api.post('/sms/devices/register', payload);
+}
+
+export async function listSmsDevices() {
+  return api.get('/sms/devices');
+}
+
+export async function revokeSmsDevice(deviceId) {
+  return api.delete(`/sms/devices/${encodeURIComponent(deviceId)}`);
+}
+
+export async function updateSmsSettings(settings) {
+  return api.post('/sms/settings', settings);
+}
+
+export async function fetchPendingSmsTransactions() {
+  return api.get('/sms/pending');
+}
+
+export async function ackSmsTransactions(transactionIds, duplicatesPrevented = 0) {
+  return api.post('/sms/ack', { transactionIds, duplicatesPrevented });
+}
+
+export async function getSmsHistory() {
+  return api.get('/sms/history');
+}
+
+export async function deduplicateSmsBatch(incoming, existing) {
+  return api.post('/sms/deduplicate', { incoming, existing });
+}
+
+export async function dismissSmsFailure(failureId) {
+  return api.post('/sms/failures/dismiss', { failureId });
+}
+
 // ─── Email/password auth ────────────────────────────────────────
 
 /**
