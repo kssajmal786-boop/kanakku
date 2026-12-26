@@ -12,6 +12,7 @@ import {
   fetchPendingSmsTransactions,
   deduplicateSmsBatch,
   ackSmsTransactions,
+  parseSmsPreview,
 } from './apiClient.js';
 import {
   getAllTransactions,
@@ -71,5 +72,70 @@ export async function syncPendingSmsTransactions() {
     merged: merged.length,
     duplicatesPrevented: duplicatesSkipped,
     reviewCount: reviewTransactions.length,
+  };
+}
+
+/**
+ * Parse and import user-pasted SMS alert texts directly from the browser PWA
+ * (no Android companion needed for manual paste import). Deduplicates and
+ * merges with existing Gmail / SMS / manual transactions in IndexedDB.
+ *
+ * @param {Array<{sender: string, body: string, timestamp?: string}>} messages
+ */
+export async function importPastedSmsMessages(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) {
+    throw new Error('Please paste at least one SMS alert message.');
+  }
+
+  const parsed = await parseSmsPreview(messages, false);
+  const incoming = [
+    ...(parsed.transactions || []),
+    ...(parsed.reviewTransactions || []),
+  ];
+
+  if (incoming.length === 0) {
+    return {
+      success: true,
+      detected: 0,
+      added: 0,
+      merged: 0,
+      duplicatesPrevented: 0,
+      ignoredCount: parsed.ignoredCount || 0,
+      failedTxnCount: parsed.failedTxnCount || 0,
+      reviewCount: 0,
+      parseErrors: parsed.parseErrors?.length || 0,
+    };
+  }
+
+  const existing = await getAllTransactions();
+  const dedup = await deduplicateSmsBatch(incoming, existing);
+  const unique = dedup.unique || [];
+  const merged = dedup.merged || [];
+  const duplicatesSkipped = dedup.duplicatesSkipped || 0;
+
+  let added = 0;
+  if (unique.length > 0) {
+    const res = await addTransactions(unique);
+    added = res.added || 0;
+  }
+
+  for (const m of merged) {
+    await upsertMergedTransaction(m);
+  }
+
+  if (added > 0 || merged.length > 0) {
+    refreshDashboard();
+  }
+
+  return {
+    success: true,
+    detected: incoming.length,
+    added,
+    merged: merged.length,
+    duplicatesPrevented: duplicatesSkipped,
+    ignoredCount: parsed.ignoredCount || 0,
+    failedTxnCount: parsed.failedTxnCount || 0,
+    reviewCount: (parsed.reviewTransactions || []).length,
+    parseErrors: parsed.parseErrors?.length || 0,
   };
 }

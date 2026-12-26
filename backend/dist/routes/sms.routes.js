@@ -21,6 +21,7 @@ const response_1 = require("../utils/response");
 const smsSync_service_1 = require("../services/smsSync.service");
 const deduplication_service_1 = require("../services/deduplication.service");
 const normalizer_service_1 = require("../services/normalizer.service");
+const sms_parser_1 = require("../parsers/sms/sms.parser");
 const db_1 = require("../db");
 const logger_1 = require("../utils/logger");
 const router = (0, express_1.Router)();
@@ -200,6 +201,52 @@ router.post('/deduplicate', auth_middleware_1.requireAuth, rateLimit_middleware_
     const { valid: validExisting } = (0, normalizer_service_1.validateBatch)(existing);
     const result = (0, deduplication_service_1.deduplicateAndMergeBatch)(validIncoming, validExisting);
     (0, response_1.sendSuccess)(res, result);
+});
+// ── POST /sms/parse-preview (User JWT only — in-browser pasted SMS import) ───
+/**
+ * Parses user-pasted financial SMS alerts strictly in memory (nothing stored
+ * on the server, no device pairing required) so users can test/import bank
+ * alerts directly from the web app / PWA when the Android companion app is
+ * not installed. Reuses the exact same OTP/promo filter and modular parser.
+ */
+router.post('/parse-preview', auth_middleware_1.requireAuth, rateLimit_middleware_1.generalRateLimiter, async (req, res) => {
+    const { messages, useGeminiFallback = false } = req.body;
+    if (!Array.isArray(messages) || messages.length === 0) {
+        (0, response_1.sendError)(res, 'messages array is required', 400, 'INVALID_MESSAGES');
+        return;
+    }
+    if (messages.length > 50) {
+        (0, response_1.sendError)(res, 'Maximum 50 pasted messages per request', 400, 'BATCH_TOO_LARGE');
+        return;
+    }
+    for (const msg of messages) {
+        if (!msg || typeof msg.sender !== 'string' || typeof msg.body !== 'string') {
+            (0, response_1.sendError)(res, 'Each message must include string sender and body', 400, 'INVALID_MESSAGE_SHAPE');
+            return;
+        }
+        if (msg.body.length > 2000) {
+            (0, response_1.sendError)(res, 'Message body exceeds maximum length (2000 chars)', 400, 'MESSAGE_TOO_LONG');
+            return;
+        }
+    }
+    try {
+        const summary = await (0, sms_parser_1.parseSmsBatch)(messages, {
+            useGeminiFallback: !!useGeminiFallback,
+        });
+        const { valid: validParsed } = (0, normalizer_service_1.validateBatch)(summary.parsed);
+        const { valid: validReview } = (0, normalizer_service_1.validateBatch)(summary.review);
+        (0, response_1.sendSuccess)(res, {
+            transactions: validParsed,
+            reviewTransactions: validReview,
+            ignoredCount: summary.ignoredCount,
+            failedTxnCount: summary.failedTxnCount,
+            parseErrors: summary.parseErrors,
+        });
+    }
+    catch (err) {
+        logger_1.logger.error('SMS parse-preview failed', { userId: req.user.userId, error: err.message });
+        (0, response_1.sendError)(res, 'Failed to parse SMS messages', 500, 'SMS_PARSE_FAILED');
+    }
 });
 // ── POST /sms/failures/dismiss (User JWT only) ────────────────────────────────
 router.post('/failures/dismiss', auth_middleware_1.requireAuth, rateLimit_middleware_1.generalRateLimiter, async (req, res) => {

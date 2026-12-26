@@ -326,4 +326,29 @@ describe('/sms API End-to-End Flow & Security Isolation', () => {
       .send({ messages: [] });
     expect(afterRevoke.status).toBe(401);
   });
+
+  test('POST /sms/parse-preview parses pasted SMS alerts in memory and ignores OTPs', async () => {
+    const res = await request(app)
+      .post('/sms/parse-preview')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({
+        messages: [
+          {
+            sender: 'VM-HDFCBK',
+            body: 'Rs.750.00 debited from A/C XX1234 via UPI to SWIGGY on 26-Dec-26. Ref 555666777888.',
+            timestamp: '2026-12-26T12:00:00.000Z',
+          },
+          {
+            sender: 'VM-HDFCBK',
+            body: 'Your OTP is 112233 for Rs.750. Do not share.',
+            timestamp: '2026-12-26T12:00:05.000Z',
+          },
+        ],
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.transactions.length).toBe(1);
+    expect(res.body.data.transactions[0].amount).toBe(75000);
+    expect(res.body.data.ignoredCount).toBe(1);
+  });
 });

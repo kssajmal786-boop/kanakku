@@ -13,7 +13,8 @@
 import { t } from '../i18n.js';
 import { getDB } from '../services/db.js';
 import { syncGmailDateRange, syncGmail, getLastSyncStats, getLastSyncTime } from '../services/gmailSync.js';
-import { getGmailConnectionStatus, initiateGmailConnect, getGmailSyncSettings, saveGmailSyncSettings } from '../services/apiClient.js';
+import { getGmailConnectionStatus, initiateGmailConnect, getGmailSyncSettings, saveGmailSyncSettings, getSmsStatus } from '../services/apiClient.js';
+import { syncPendingSmsTransactions, importPastedSmsMessages } from '../services/smsSync.js';
 import { showToast } from '../app.js';
 import { formatCurrency } from '../services/currency.js';
 
@@ -108,7 +109,64 @@ export async function renderGmailSync(container) {
           <button class="btn btn-secondary" id="btn-sync-incremental" style="flex:1;min-width:140px;" title="Scan new messages since last sync">
             ⚡ Sync New
           </button>
+          <button class="btn btn-secondary" id="btn-sync-sms-quick" style="flex:1;min-width:140px;" title="Sync SMS transactions from paired Android device">
+            💬 Sync SMS
+          </button>
         </div>
+      </div>
+    </div>
+
+    <!-- SMS Transaction Sync Card -->
+    <div class="section animate-fade-in-up delay-1" id="sms-sync-card">
+      <div class="console-panel" style="padding:var(--space-4);">
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:var(--space-3);margin-bottom:var(--space-3);">
+          <div style="display:flex;align-items:center;gap:var(--space-3);">
+            <div class="avatar avatar-md" style="background:rgba(14,124,123,0.12);color:var(--color-flow);font-size:1.1rem;">
+              💬
+            </div>
+            <div>
+              <div class="text-xs text-muted uppercase font-semibold">SMS Transaction Sync</div>
+              <div class="text-sm font-bold" id="gmail-page-sms-summary">Checking SMS companion status…</div>
+            </div>
+          </div>
+          <div id="gmail-page-sms-badge">
+            <span class="badge badge-neutral" style="font-size:10px;">Checking…</span>
+          </div>
+        </div>
+
+        <div style="padding:var(--space-3);border-radius:var(--radius-md);background:rgba(217,119,6,0.08);border:1px solid rgba(217,119,6,0.22);margin-bottom:var(--space-3);">
+          <div class="text-xs font-semibold" style="color:var(--color-brand-accent);margin-bottom:2px;">Why can't the browser pop up an SMS permission box?</div>
+          <div class="text-xs text-muted">
+            Chrome/Safari/PWAs block direct access to Android's SMS inbox for security. To grant <code>READ_SMS</code> permission and auto-sync SMS in the background, pair the <strong>Android SMS Companion app</strong> in Settings. Or paste bank/UPI SMS alerts below to extract and deduplicate them with Gmail right now.
+          </div>
+        </div>
+
+        <div style="display:flex;gap:var(--space-2);flex-wrap:wrap;margin-bottom:var(--space-3);">
+          <button class="btn btn-primary btn-sm" id="btn-gmail-page-sms-sync" style="font-size:var(--text-xs);">
+            💬 Sync SMS from Android
+          </button>
+          <button class="btn btn-secondary btn-sm" id="btn-gmail-page-sms-settings" style="font-size:var(--text-xs);">
+            ⚙️ Pair Android Device / Settings
+          </button>
+        </div>
+
+        <!-- Direct In-Browser Paste & Parse SMS -->
+        <details id="sms-paste-details" style="border-top:1px solid var(--color-border);padding-top:var(--space-3);">
+          <summary class="text-xs font-semibold" style="cursor:pointer;color:var(--color-flow);">
+            📋 Paste Bank / UPI SMS Alert to Import Now (Works in Browser)
+          </summary>
+          <div style="display:flex;flex-direction:column;gap:var(--space-2);margin-top:var(--space-3);">
+            <input type="text" id="sms-paste-sender" class="form-input" placeholder="Sender header (optional, e.g. VM-HDFCBK)" value="VM-HDFCBK" style="font-size:var(--text-xs);" />
+            <textarea id="sms-paste-body" class="form-input" rows="4" placeholder="Paste one or more bank/UPI SMS alerts (separate multiple messages with a blank line)&#10;Example: Rs.500.00 debited from A/C XX1234 via UPI to ZOMATO on 26-Dec-26. Ref 436123456789." style="font-size:var(--text-xs);resize:vertical;"></textarea>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap;">
+              <span class="text-xs text-muted">OTPs, promos & personal messages are ignored automatically.</span>
+              <button class="btn btn-primary btn-sm" id="btn-parse-paste-sms" style="font-size:var(--text-xs);">
+                Parse &amp; Import SMS
+              </button>
+            </div>
+            <div id="sms-paste-result" class="text-xs" style="display:none;padding:var(--space-2) var(--space-3);border-radius:var(--radius-md);background:rgba(14,124,123,0.08);"></div>
+          </div>
+        </details>
       </div>
     </div>
 
@@ -228,6 +286,7 @@ export async function renderGmailSync(container) {
   }
 
   await checkConnectionStatus(container);
+  await checkSmsStatusOnGmailPage(container);
   await loadSyncMetrics(container);
   await renderRecentTransactions(container);
 }
@@ -415,12 +474,92 @@ function setupPageHandlers(container) {
     await executeSync(container, { incremental: true });
   });
 
+  // Quick Sync SMS button & SMS card buttons
+  const runSmsPull = async (btn) => {
+    if (btn) {
+      btn.disabled = true;
+      btn.dataset.origText = btn.textContent;
+      btn.textContent = 'Syncing SMS…';
+    }
+    try {
+      const res = await syncPendingSmsTransactions();
+      showToast(
+        'success',
+        res.pulled === 0
+          ? 'No pending SMS alerts from Android companion yet. Use "Paste SMS" below or pair your Android phone.'
+          : `SMS sync complete: ${res.added} added, ${res.merged} merged with Gmail.`
+      );
+      await checkSmsStatusOnGmailPage(container);
+      await renderRecentTransactions(container);
+    } catch (err) {
+      showToast('error', err.message || 'Could not sync SMS transactions.');
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = btn.dataset.origText || '💬 Sync SMS';
+      }
+    }
+  };
+
+  container.querySelector('#btn-sync-sms-quick')?.addEventListener('click', (e) => runSmsPull(e.currentTarget));
+  container.querySelector('#btn-gmail-page-sms-sync')?.addEventListener('click', (e) => runSmsPull(e.currentTarget));
+  container.querySelector('#btn-gmail-page-sms-settings')?.addEventListener('click', () => {
+    window.location.hash = '/settings';
+  });
+
+  // Paste & Import SMS directly inside Gmail Sync page
+  container.querySelector('#btn-parse-paste-sms')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    const sender = container.querySelector('#sms-paste-sender')?.value?.trim() || 'VM-BANK';
+    const rawText = container.querySelector('#sms-paste-body')?.value || '';
+    const resultEl = container.querySelector('#sms-paste-result');
+
+    const blocks = rawText
+      .split(/\n\s*\n+/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    if (blocks.length === 0) {
+      showToast('error', 'Please paste at least one bank or UPI SMS alert.');
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Parsing…';
+    try {
+      const messages = blocks.map(body => ({
+        sender,
+        body,
+        timestamp: new Date().toISOString(),
+      }));
+      const res = await importPastedSmsMessages(messages);
+      if (resultEl) {
+        resultEl.style.display = 'block';
+        resultEl.textContent = `Scanned ${messages.length} SMS: ${res.added} added, ${res.merged} merged with Gmail/existing, ${res.duplicatesPrevented} duplicate(s) skipped, ${res.ignoredCount} ignored (OTP/promo/non-financial), ${res.failedTxnCount} failed txn(s) skipped.`;
+      }
+      if (res.added > 0 || res.merged > 0) {
+        const bodyInput = container.querySelector('#sms-paste-body');
+        if (bodyInput) bodyInput.value = '';
+        showToast('success', `Imported ${res.added} new SMS txn(s), merged ${res.merged} with existing.`);
+      } else {
+        showToast('info', 'No new transactions extracted (check OTP/promo/duplicate status above).');
+      }
+      await renderRecentTransactions(container);
+    } catch (err) {
+      showToast('error', err.message || 'Failed to parse pasted SMS.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Parse & Import SMS';
+    }
+  });
+
   // Refresh page button
   container.querySelector('#btn-refresh-gmail-page')?.addEventListener('click', async () => {
     await checkConnectionStatus(container);
+    await checkSmsStatusOnGmailPage(container);
     await loadSyncMetrics(container);
     await renderRecentTransactions(container);
-    showToast('info', 'Gmail dashboard updated.');
+    showToast('info', 'Gmail & SMS sync dashboard updated.');
   });
 
   // View all transactions button
@@ -654,10 +793,13 @@ async function renderRecentTransactions(container) {
 
   try {
     const db = getDB();
-    // Query local canonical transactions where source === 'gmail' or merged sources includes 'gmail'
+    // Query local canonical transactions where source is gmail or sms (including merged Gmail + SMS)
     const allTxns = await db.transactions.orderBy('date').reverse().toArray();
     const txns = allTxns.filter(
-      t => t.source === 'gmail' || (Array.isArray(t.sources) && t.sources.includes('gmail'))
+      t =>
+        t.source === 'gmail' ||
+        t.source === 'sms' ||
+        (Array.isArray(t.sources) && (t.sources.includes('gmail') || t.sources.includes('sms')))
     );
 
     const validTxns = txns.filter(t => !t.deletedAt).slice(0, 15);
@@ -698,6 +840,7 @@ async function renderRecentTransactions(container) {
                   </td>
                   <td style="padding:var(--space-2) var(--space-1);white-space:nowrap;">
                     <span class="badge badge-neutral" style="font-size:9px;text-transform:uppercase;">${t.paymentMethod || 'other'}</span>
+                    <span class="badge badge-${(Array.isArray(t.sources) && t.sources.includes('gmail') && t.sources.includes('sms')) ? 'success' : 'info'}" style="font-size:9px;margin-left:4px;">${(Array.isArray(t.sources) && t.sources.includes('gmail') && t.sources.includes('sms')) ? 'Gmail+SMS' : (t.source === 'sms' ? 'SMS' : 'Gmail')}</span>
                   </td>
                   <td style="padding:var(--space-2) var(--space-1);white-space:nowrap;">
                     ${isLowConfidence
@@ -720,6 +863,30 @@ async function renderRecentTransactions(container) {
         Could not load recent transactions.
       </div>
     `;
+  }
+}
+
+async function checkSmsStatusOnGmailPage(container) {
+  const summaryEl = container.querySelector('#gmail-page-sms-summary');
+  const badgeEl = container.querySelector('#gmail-page-sms-badge');
+  if (!summaryEl || !badgeEl) return;
+
+  try {
+    const status = await getSmsStatus();
+    const devCount = (status.connectedDevices || []).length;
+    if (devCount > 0 && status.trackingEnabled) {
+      summaryEl.textContent = `${devCount} Android device(s) paired · ${status.pendingCount || 0} pending SMS alert(s)`;
+      badgeEl.innerHTML = `<span class="badge badge-success" style="font-size:10px;">Active</span>`;
+    } else if (devCount > 0) {
+      summaryEl.textContent = `${devCount} Android device(s) paired · Tracking paused`;
+      badgeEl.innerHTML = `<span class="badge badge-warning" style="font-size:10px;">Paused</span>`;
+    } else {
+      summaryEl.textContent = 'No Android companion paired (use Paste SMS below or pair in Settings)';
+      badgeEl.innerHTML = `<span class="badge badge-neutral" style="font-size:10px;">Not Paired</span>`;
+    }
+  } catch (_) {
+    summaryEl.textContent = 'Pair Android companion in Settings or paste SMS below';
+    badgeEl.innerHTML = `<span class="badge badge-neutral" style="font-size:10px;">Offline</span>`;
   }
 }
 

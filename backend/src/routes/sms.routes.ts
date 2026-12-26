@@ -31,6 +31,7 @@ import {
 } from '../services/smsSync.service';
 import { deduplicateAndMergeBatch } from '../services/deduplication.service';
 import { validateBatch } from '../services/normalizer.service';
+import { parseSmsBatch } from '../parsers/sms/sms.parser';
 import { db } from '../db';
 import { logger } from '../utils/logger';
 import type { CanonicalTransaction } from '../types/transaction.types';
@@ -282,6 +283,58 @@ router.post('/deduplicate', requireAuth, generalRateLimiter, (req: Request, res:
   const result = deduplicateAndMergeBatch(validIncoming, validExisting);
 
   sendSuccess(res, result);
+});
+
+// ── POST /sms/parse-preview (User JWT only — in-browser pasted SMS import) ───
+/**
+ * Parses user-pasted financial SMS alerts strictly in memory (nothing stored
+ * on the server, no device pairing required) so users can test/import bank
+ * alerts directly from the web app / PWA when the Android companion app is
+ * not installed. Reuses the exact same OTP/promo filter and modular parser.
+ */
+router.post('/parse-preview', requireAuth, generalRateLimiter, async (req: Request, res: Response): Promise<void> => {
+  const { messages, useGeminiFallback = false } = req.body as {
+    messages?: IncomingSmsMessage[];
+    useGeminiFallback?: boolean;
+  };
+
+  if (!Array.isArray(messages) || messages.length === 0) {
+    sendError(res, 'messages array is required', 400, 'INVALID_MESSAGES');
+    return;
+  }
+  if (messages.length > 50) {
+    sendError(res, 'Maximum 50 pasted messages per request', 400, 'BATCH_TOO_LARGE');
+    return;
+  }
+  for (const msg of messages) {
+    if (!msg || typeof msg.sender !== 'string' || typeof msg.body !== 'string') {
+      sendError(res, 'Each message must include string sender and body', 400, 'INVALID_MESSAGE_SHAPE');
+      return;
+    }
+    if (msg.body.length > 2000) {
+      sendError(res, 'Message body exceeds maximum length (2000 chars)', 400, 'MESSAGE_TOO_LONG');
+      return;
+    }
+  }
+
+  try {
+    const summary = await parseSmsBatch(messages, {
+      useGeminiFallback: !!useGeminiFallback,
+    });
+    const { valid: validParsed } = validateBatch(summary.parsed);
+    const { valid: validReview } = validateBatch(summary.review);
+
+    sendSuccess(res, {
+      transactions: validParsed,
+      reviewTransactions: validReview,
+      ignoredCount: summary.ignoredCount,
+      failedTxnCount: summary.failedTxnCount,
+      parseErrors: summary.parseErrors,
+    });
+  } catch (err) {
+    logger.error('SMS parse-preview failed', { userId: req.user!.userId, error: (err as Error).message });
+    sendError(res, 'Failed to parse SMS messages', 500, 'SMS_PARSE_FAILED');
+  }
 });
 
 // ── POST /sms/failures/dismiss (User JWT only) ────────────────────────────────

@@ -370,6 +370,10 @@ export async function dismissSmsFailure(failureId) {
   return api.post('/sms/failures/dismiss', { failureId });
 }
 
+export async function parseSmsPreview(messages, useGeminiFallback = false) {
+  return api.post('/sms/parse-preview', { messages, useGeminiFallback });
+}
+
 // ─── Email/password auth ────────────────────────────────────────
 
 /**
