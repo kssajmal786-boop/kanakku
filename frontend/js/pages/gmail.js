@@ -504,7 +504,7 @@ function setupPageHandlers(container) {
   container.querySelector('#btn-sync-sms-quick')?.addEventListener('click', (e) => runSmsPull(e.currentTarget));
   container.querySelector('#btn-gmail-page-sms-sync')?.addEventListener('click', (e) => runSmsPull(e.currentTarget));
   container.querySelector('#btn-gmail-page-sms-settings')?.addEventListener('click', () => {
-    window.location.hash = '/settings';
+    window.location.hash = '/settings?tab=sms';
   });
 
   // Paste & Import SMS directly inside Gmail Sync page

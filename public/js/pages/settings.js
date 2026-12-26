@@ -30,6 +30,13 @@ const THEME_DESCS = {
 let _activeSettingsCategory = 'profile';
 
 export function renderSettings(container) {
+  const hashQuery = (window.location.hash || '').split('?')[1] || '';
+  const hashParams = new URLSearchParams(hashQuery);
+  const requestedTab = hashParams.get('tab');
+  if (requestedTab && ['profile', 'appearance', 'finance', 'gmail', 'sms', 'ai', 'account'].includes(requestedTab)) {
+    _activeSettingsCategory = requestedTab;
+  }
+
   const user = getState('user') || {};
   const lang = getLang();
   const currentTheme = getSavedTheme(user.userId);
@@ -361,9 +368,32 @@ function renderSmsCategory() {
       </div>
 
       <div class="console-panel" style="padding:var(--space-4);margin-bottom:var(--space-4);border-left:3px solid var(--color-flow);">
-        <div class="text-xs font-semibold" style="color:var(--color-text-primary);margin-bottom:4px;">🔒 Privacy Notice</div>
-        <div class="text-xs text-muted">
-          Browsers cannot read Android SMS directly. Connect the Smart Finance Android companion app to detect bank, UPI, and card alerts on-device. OTPs, promotional texts, and personal chats are ignored and never uploaded.
+        <div class="text-xs font-semibold" style="color:var(--color-text-primary);margin-bottom:4px;">📱 Android SMS Companion App (Required for Automatic SMS Access)</div>
+        <div class="text-xs text-muted" style="margin-bottom:var(--space-3);">
+          Web browsers cannot show an Android <code>READ_SMS</code> permission popup. Install the companion app on your Android phone to grant SMS permission, filter bank/UPI alerts on-device, and sync them automatically (OTPs, promos & personal chats are never uploaded).
+        </div>
+        <div style="display:flex;gap:var(--space-2);flex-wrap:wrap;">
+          <a href="https://github.com/kssajmal786-boop/kanakku/actions/workflows/build-android-companion.yml" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" style="font-size:var(--text-xs);text-decoration:none;">
+            ⬇️ Download Android APK (GitHub Build)
+          </a>
+          <a href="https://github.com/kssajmal786-boop/kanakku/tree/main/android-sms-companion" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm" style="font-size:var(--text-xs);text-decoration:none;">
+            🧩 Companion App Source &amp; Guide
+          </a>
+        </div>
+      </div>
+
+      <div class="console-panel" style="padding:var(--space-4);margin-bottom:var(--space-4);">
+        <div class="console-eyebrow" style="margin-bottom:var(--space-2);">HOW TO PAIR &amp; ENABLE SMS PERMISSION</div>
+        <ol class="text-xs text-muted" style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;">
+          <li>Download &amp; install <strong>Smart Finance SMS Companion</strong> on your Android phone (button above).</li>
+          <li>Click <strong>+ Connect Android Device</strong> below to generate your one-time <code>smsdev_…</code> token.</li>
+          <li>In the Android app, enter this server URL and paste your token, then tap <strong>Save Pairing</strong>.</li>
+          <li>Turn on <strong>Enable SMS Transaction Tracking</strong>, agree to the disclosure, and tap <strong>Allow</strong> on Android's <code>READ_SMS</code> permission popup.</li>
+          <li>Tap <strong>Sync Now</strong> in the Android app, then tap <strong>Sync Now</strong> below (or in Gmail Sync) to merge transactions into your dashboard.</li>
+        </ol>
+        <div style="margin-top:var(--space-3);display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;">
+          <code id="sms-server-url-preview" style="font-size:11px;padding:6px 8px;border-radius:6px;background:var(--color-bg-elevated);border:1px solid var(--color-border);flex:1;min-width:180px;word-break:break-all;">${escapeHtml(window.location.origin)}</code>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-sms-server-url" style="font-size:11px;">Copy Server URL</button>
         </div>
       </div>
 
@@ -383,6 +413,15 @@ function renderSmsCategory() {
 }
 
 async function loadSmsConnectionSection(container) {
+  container.querySelector('#btn-copy-sms-server-url')?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.origin);
+      import('../app.js').then(m => m.showToast?.('success', 'Server URL copied!'));
+    } catch (_) {
+      window.prompt('Copy this HTTPS server URL:', window.location.origin);
+    }
+  });
+
   const section = container.querySelector('#sms-connection-section');
   if (!section) return;
 
@@ -461,7 +500,10 @@ function renderSmsSection(container, status, newTokenInfo = null) {
     ${newTokenInfo ? `
       <div class="settings-item" style="flex-direction:column;align-items:stretch;gap:var(--space-2);background:rgba(14,124,123,0.06);cursor:default;">
         <div class="text-xs font-bold" style="color:var(--color-flow);">Device Registered — Copy Token Into Android App (Shown Once)</div>
-        <code style="font-size:11px;word-break:break-all;padding:8px;border-radius:6px;background:var(--color-bg-elevated);border:1px solid var(--color-border);">${escapeHtml(newTokenInfo.deviceToken)}</code>
+        <div style="display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;">
+          <code style="font-size:11px;word-break:break-all;padding:8px;border-radius:6px;background:var(--color-bg-elevated);border:1px solid var(--color-border);flex:1;min-width:180px;">${escapeHtml(newTokenInfo.deviceToken)}</code>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-copy-sms-token" style="font-size:11px;">Copy Token</button>
+        </div>
         <div class="text-xs text-muted">Paste this scoped device token into the Smart Finance Android SMS Companion app under Device Pairing. Do not share it.</div>
       </div>
     ` : ''}
@@ -492,6 +534,16 @@ function renderSmsSection(container, status, newTokenInfo = null) {
       `).join('')}
     </div>
   `;
+
+  section.querySelector('#btn-copy-sms-token')?.addEventListener('click', async () => {
+    if (!newTokenInfo?.deviceToken) return;
+    try {
+      await navigator.clipboard.writeText(newTokenInfo.deviceToken);
+      import('../app.js').then(m => m.showToast?.('success', 'Device pairing token copied!'));
+    } catch (_) {
+      window.prompt('Copy this device token:', newTokenInfo.deviceToken);
+    }
+  });
 
   section.querySelector('#toggle-sms-tracking')?.addEventListener('change', async (e) => {
     const enabled = e.target.checked;
