@@ -42,6 +42,7 @@ export async function renderDashboard(container) {
     <div class="section" style="margin-bottom:var(--space-3);">
       <a class="btn btn-secondary" href="#/budgets" id="dashboard-budgets">${t('nav.budgets')}</a>
       <a class="btn btn-secondary" href="#/loans" id="dashboard-loans">${t('nav.loans')}</a>
+      <a class="btn btn-secondary" href="#/shopping" id="dashboard-shopping">${t('nav.shopping')}</a>
     </div>
     <div class="section console-stat-grid animate-fade-in-up delay-1">
       ${statCard({
@@ -196,6 +197,10 @@ export async function renderDashboard(container) {
   container.querySelector('#dashboard-loans')?.addEventListener('click', event => {
     event.preventDefault();
     navigate('/loans');
+  });
+  container.querySelector('#dashboard-shopping')?.addEventListener('click', event => {
+    event.preventDefault();
+    navigate('/shopping');
   });
 
   // Load username

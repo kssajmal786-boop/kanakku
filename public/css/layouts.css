@@ -1168,6 +1168,11 @@ hr {
 .loan-table { width: 100%; border-collapse: collapse; text-align: right; white-space: nowrap; }
 .loan-table th, .loan-table td { padding: var(--space-2); border-bottom: 1px solid var(--color-border); }
 .loan-table th:first-child, .loan-table td:first-child { text-align: left; }
+.shopping-item {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.shopping-item + .shopping-item { margin-top: var(--space-2); }
 @media (min-width: 720px) {
   .budget-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

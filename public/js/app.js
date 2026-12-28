@@ -11,6 +11,7 @@ import { renderChat }         from './pages/chat.js';
 import { renderTransactions } from './pages/transactions.js';
 import { renderBudgets } from './pages/budgets.js';
 import { renderLoans } from './pages/loans.js';
+import { renderShopping } from './pages/shopping.js';
 import { renderReports }      from './pages/reports.js';
 import { renderStatements }   from './pages/statements.js';
 import { renderSettings }     from './pages/settings.js';
@@ -211,6 +212,7 @@ export function showMainApp() {
   // Init router (will render correct page)
   on('/budgets', () => renderPage('budgets'));
   on('/loans', () => renderPage('loans'));
+  on('/shopping', () => renderPage('shopping'));
   initRouter();
 
   // Initial page render
@@ -229,6 +231,7 @@ const NAV_ITEMS = [
   { id: 'transactions', icon: iconList(),    key: 'nav.transactions' },
   { id: 'budgets',      icon: iconChart(),   key: 'nav.budgets'      },
   { id: 'loans',        icon: iconChart(),   key: 'nav.loans'        },
+  { id: 'shopping',     icon: iconList(),    key: 'nav.shopping'     },
   { id: 'reports',      icon: iconChart(),   key: 'nav.reports'      },
   { id: 'gmail',        icon: iconMail(),    key: 'nav.gmail'        },
   { id: 'settings',     icon: iconSettings(),key: 'nav.settings'     },
@@ -240,7 +243,7 @@ function buildBottomNav() {
 
   navEl.innerHTML = `
     <div class="bottom-nav-inner">
-      ${NAV_ITEMS.filter(item => !['budgets', 'loans'].includes(item.id)).map(item => `
+      ${NAV_ITEMS.filter(item => !['budgets', 'loans', 'shopping'].includes(item.id)).map(item => `
         <button class="nav-item" data-page="${item.id}" aria-label="${t(item.key)}">
           <div class="nav-icon-wrap">${item.icon}</div>
           <span class="nav-label" data-i18n="${item.key}"></span>
@@ -285,7 +288,7 @@ function buildDesktopSidebar() {
   el.querySelectorAll('.desktop-nav-item').forEach(btn => {
     btn.addEventListener('click', () => {
       navigate(`/${btn.dataset.page}`);
-      if (!['budgets', 'loans'].includes(btn.dataset.page)) renderPage(btn.dataset.page);
+      if (!['budgets', 'loans', 'shopping'].includes(btn.dataset.page)) renderPage(btn.dataset.page);
     });
   });
 
@@ -332,7 +335,7 @@ function buildPages() {
   const pagesContainer = document.getElementById('pages-container');
   if (!pagesContainer) return;
 
-  const pages = ['dashboard','chat','transactions','budgets','loans','reports','statements','gmail','settings'];
+  const pages = ['dashboard','chat','transactions','budgets','loans','shopping','reports','statements','gmail','settings'];
   pagesContainer.innerHTML = pages.map(p => `
     <div id="page-${p}" class="page" role="main">
       <div class="container" id="page-${p}-content"></div>
@@ -362,6 +365,7 @@ export function renderPage(page, options = {}) {
     case 'transactions': renderTransactions(content, options); break;
     case 'budgets':      renderBudgets(content, options);      break;
     case 'loans':        renderLoans(content, options);        break;
+    case 'shopping':     renderShopping(content, options);     break;
     case 'reports':      renderReports(content, options);      break;
     case 'statements':   renderStatements(content, options);   break;
     case 'gmail':        renderGmailSync(content, options);    break;
@@ -625,29 +629,42 @@ export function showReceiptUpload() {
     }
   });
 
-  backdrop.querySelector('#btn-rcpt-confirm')?.addEventListener('click', () => {
-    import('./services/transactionsAdapter.js').then(({ addTransaction }) => {
-      const amountVal = parseFloat(backdrop.querySelector('#rcpt-amount').value);
-      if (!amountVal || amountVal <= 0) {
-        showToast('error', 'Please enter a valid amount');
-        return;
-      }
-      addTransaction({
-        merchant:      backdrop.querySelector('#rcpt-merchant').value.trim() || 'Receipt Expense',
-        amount:        amountVal,
-        type:          'expense',
-        category:      backdrop.dataset.rcptCategory || 'grocery',
+  backdrop.querySelector('#btn-rcpt-confirm')?.addEventListener('click', async event => {
+    const confirmButton = event.currentTarget;
+    confirmButton.disabled = true;
+    try {
+      const { saveReviewedReceipt, previewBillMatches } = await import('./services/shoppingStore.js');
+      const { parseAmount } = await import('./services/budgetEngine.js');
+      const { getCurrentCurrency } = await import('./services/currency.js');
+      const amount = parseAmount(backdrop.querySelector('#rcpt-amount').value);
+      if (!amount) { showToast('error', t('shopping.invalid')); return; }
+      const bill = {
+        merchant: backdrop.querySelector('#rcpt-merchant').value.trim(),
+        date: backdrop.querySelector('#rcpt-date').value,
         paymentMethod: backdrop.querySelector('#rcpt-method').value,
-        date:          backdrop.querySelector('#rcpt-date').value,
-        note:          backdrop.dataset.rcptGstin ? `GSTIN: ${backdrop.dataset.rcptGstin}` : '',
-        icon:          '🧾',
-      }).then(() => {
-        close();
-        showToast('success', t('notifications.receiptSaved'));
-      }).catch(err => {
-        showToast('error', err.message || t('errors.generic'));
-      });
-    });
+        category: backdrop.dataset.rcptCategory || 'grocery',
+        currency: getCurrentCurrency().code, source: 'receipt', gstin: backdrop.dataset.rcptGstin || '',
+        billNumber: backdrop.dataset.rcptNumber || '', fingerprint: backdrop.dataset.rcptFingerprint || null,
+        subtotal: amount, discount: 0, tax: 0, total: amount, items: []
+      };
+      const matches = await previewBillMatches(bill);
+      if (matches.duplicateSession || matches.candidates.some(c => c.exact)) {
+        showToast('error', t('shopping.duplicate')); return;
+      }
+      let choice = '';
+      if (matches.candidates.length) {
+        if (!window.confirm(t('shopping.match') + ' ' + t('shopping.separate') + '?')) return;
+        choice = 'separate';
+      }
+      await saveReviewedReceipt(bill, choice);
+      close();
+      window.dispatchEvent(new Event('cashflow:transactions-updated'));
+      showToast('success', t('notifications.receiptSaved'));
+    } catch {
+      showToast('error', t('shopping.failed'));
+    } finally {
+      confirmButton.disabled = false;
+    }
   });
 }
 
@@ -675,6 +692,10 @@ async function processReceiptFile(backdrop, file) {
     }
     backdrop.dataset.rcptCategory = data.category || 'grocery';
     backdrop.dataset.rcptGstin = data.gstin || '';
+    const { parseBillDetails } = await import('./services/shoppingEngine.js');
+    const bill = parseBillDetails(data.rawText);
+    backdrop.dataset.rcptNumber = bill.billNumber;
+    backdrop.dataset.rcptFingerprint = bill.fingerprint || '';
 
     procStep.classList.add('hidden');
     backdrop.querySelector('#receipt-review-step').classList.remove('hidden');

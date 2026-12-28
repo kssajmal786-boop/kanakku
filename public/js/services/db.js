@@ -122,6 +122,22 @@ function buildDatabase(dbName) {
     loans: 'id, currency',
   });
 
+  db.version(6).stores({
+    transactions: 'id, date, type, category, paymentMethod, source, amount, createdAt, [date+type]',
+    profile: 'userId, email',
+    syncMeta: 'key',
+    statements: '++id, type, startDate, endDate, generatedAt, label, fileName',
+    statementData: 'statementId',
+    cashPools: 'sourceTransactionId, date',
+    chatConversations: 'id, title, createdAt, updatedAt, archived',
+    chatMessages: 'id, conversationId, role, content, createdAt, [conversationId+createdAt]',
+    budgetPlans: 'id, month, currency',
+    upcomingPayments: 'id, dueDate, currency',
+    budgetPreferences: 'id',
+    loans: 'id, currency',
+    shoppingSessions: 'id, currency, status, updatedAt',
+  });
+
   return db;
 }
 

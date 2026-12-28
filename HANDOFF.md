@@ -1,5 +1,32 @@
 # Smart Finance handoff
 
+## Update 2026-12-28 — shopping and bill review
+
+### Implemented
+
+- Added a shopping calculator with a saved budget, editable quantities and prices, live totals, and 75%, 90%, 100% and excess warnings.
+- Added bill-photo OCR review using the existing local receipt engine. Users can edit items, subtotal, discount, tax and final total before confirming.
+- Checkout saves a shopping session and one expense together. It can link an existing matching expense. Bill numbers and OCR fingerprints help identify duplicates, and uncertain matches require a choice.
+- The existing receipt entry point now uses the same duplicate checks. Completed shopping sessions remain available in history.
+
+### Data and files
+
+- IndexedDB version 6 adds `shoppingSessions`. Existing ledger, loan and budget records are preserved.
+- Main files are `frontend/js/pages/shopping.js`, `frontend/js/services/shoppingEngine.js`, `shoppingStore.js`, `receiptOcr.js` integration in `app.js`, and `db.js`. Navigation, translations, styles and generated static files were updated.
+- Tests are `frontend/tests/shoppingEngine.test.mjs` and `shoppingScreen.test.mjs`.
+
+### Verification and limits
+
+- The build and focused tests passed. The screen test uses jsdom, in-memory IndexedDB and a stubbed OCR engine.
+- Real bill photos, OCR accuracy, camera behavior and browser layout remain unverified. OCR fields are suggestions and must be reviewed. Images are not retained.
+- Duplicate detection uses bill numbers, OCR fingerprints and possible merchant/date/amount matches. Uncertain matches require user confirmation.
+
+### Next
+
+The next major phase is dashboard and assistant improvements. Live integrations, uncertain transaction matching and broader validation remain open. Review this phase with the owner before proceeding.
+
+---
+
 ## Update 2026-12-28 — loan management
 
 ### Implemented

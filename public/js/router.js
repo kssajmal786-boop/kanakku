@@ -11,6 +11,7 @@ const ROUTES = {
   '/transactions':'transactions',
   '/budgets':     'budgets',
   '/loans':       'loans',
+  '/shopping':    'shopping',
   '/reports':     'reports',
   '/statements':  'statements',
   '/gmail':       'gmail',
