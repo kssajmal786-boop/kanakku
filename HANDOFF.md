@@ -1,43 +1,96 @@
 # Smart Finance handoff
 
-## Status
+Updated 2026-12-28 after a read-only continuation pass. No product code was changed in that pass. Owner asked to publish this handoff before the session limit so the next agent can continue without rediscovering the repo.
 
-This branch adds transaction-view filters to the existing Kanakku frontend. It is an incremental change, and the full master brief remains open.
+## Start here
 
-- Added an inclusive date range, a clear-dates button and a refund filter to the transaction page.
-- Preserved the existing source chips, including the Gmail + SMS view.
-- Refunds are recognized from the canonical refund category or SMS refund/reversal metadata, as well as a legacy refund type if present.
-- Added a small filtering helper and six focused tests. All six passed locally. The adapted page passed a Node syntax check.
-- No database schema or stored records were changed. Full browser, build and integration tests have not been run for this branch.
+- Repo: `kssajmal786-boop/kanakku` (spoken name "kannaku" / "kanakku"). Default branch `main` does **not** contain this file.
+- Continue from branch `feature/transaction-filters-handoff` (tip was `1c9a414320ba2af722b54f38ad8dac40194157dc` before this doc update).
+- Clone: `git clone --branch feature/transaction-filters-handoff https://github.com/kssajmal786-boop/kanakku.git`
+- Do not assume a local Phase 1b snapshot or "184 passing backend tests" are on GitHub. They were not re-run here.
 
-## Baseline and limitations
+## What this branch already did
 
-The GitHub main branch and the local Phase 1b snapshot differ. The page changes here were adapted to the GitHub version. The earlier local handoff reported Phase 1 audit and Phase 1b work, including 184 passing backend tests. Those historical results and the presence of the Phase 1b changes on GitHub main have not been verified for this branch. Do not assume they are deployed.
+Transaction-view filters only. Stored records and the database schema were not changed.
 
-The repository already contains an Android companion directory and existing Gmail, SMS, transaction and reporting code. Verify actual behavior in the full checkout before deciding what to build. The local snapshot used for focused tests was incomplete.
+- Inclusive From/To dates, Clear dates, and a Refund chip on the transactions page.
+- Existing source chips kept, including Gmail + SMS.
+- Refund = `type === 'refund'` OR `category === 'refund'` OR `metadata.smsTransactionKind` of `refund` or `reversal`.
+- Helper: `frontend/js/services/transactionFilters.js`
+- Tests: `frontend/tests/transactionFilters.test.mjs`
 
-## Files changed
+Verified this session: `node --test frontend/tests/transactionFilters.test.mjs` → **6 passed, 0 failed**. Node prints a typeless-package warning because `frontend/package.json` has no `"type": "module"`. That warning is not a failure.
 
-- `frontend/js/pages/transactions.js`
-- `frontend/js/services/transactionFilters.js`
-- `frontend/tests/transactionFilters.test.mjs`
-- `HANDOFF.md`
+Not verified this session: browser, mobile layout, `npm run build`, backend tests, Gmail, SMS, or Android.
 
-## Verification
+## Code audit (read, not executed)
 
-Run `node --test frontend/tests/transactionFilters.test.mjs` for the focused tests. In a complete checkout, install dependencies, run the documented build and backend tests, then exercise the transaction page in a browser. Check combined source, type and date filters, empty results, refunds and mobile layout. The build script prepares static output from `frontend/`.
+Architecture to keep. Do not rewrite into another framework unless the owner asks.
 
-## Remaining work and phase plan
+- Frontend: vanilla JS PWA in `frontend/`. Hash router (`frontend/js/router.js`). IndexedDB via Dexie (`frontend/js/services/db.js`). Amounts in the ledger are **paise integers**. UI rupees go through `transactionsAdapter.js` (`toRupees`, `* 100` on write).
+- Static server: `frontend/server.js` (port 3000, proxies `/api`, `/auth`, `/gmail`, `/transactions`, `/ai`, `/health` to `BACKEND_URL` or `localhost:3001`).
+- Backend: `backend/` Express + TypeScript. Google OAuth, Gmail parse, SMS parse, Gemini chat. Server is not the ledger.
+- Android companion: `android-sms-companion/` (financial-alert extraction). Not run here.
+- Pages that exist: dashboard, chat, transactions, reports, statements, gmail, settings. Bottom nav is those except statements.
+- IndexedDB version **3** stores: `transactions`, `profile`, `syncMeta`, `statements`, `statementData`, `cashPools`, `chatConversations`, `chatMessages`. Per-user DB name `cashflow_db_user_<userId>`.
+- Sign-in is required. Google and email both call the backend (`onboarding.js` → `apiClient.js`). Session restore needs `sessionStorage` tokens **and** `localStorage` user with a name (`app.js`). There is **no** on-device guest entry. Without the backend, the UI stops on onboarding.
+- Tokens live in `sessionStorage` (`cf_access_token`, `cf_refresh_token`, `cf_token_expiry`), not localStorage.
 
-1. **Audit and plan.** Inventory the full checkout against the master brief. Record which features work, which are partial and which are absent. Reconcile the local Phase 1b history with the GitHub baseline and record actual test results.
-2. **Multiple Gmail accounts and SMS.** Verify existing behavior and identify the remaining user-facing connection and sync flows. Check the Android companion's financial-alert extraction and settings display. Integration work and real-device verification remain open.
-3. **Unified transactions.** Finish source preservation and uncertain-match review. Verify that one payment reported twice appears once and that separate equal-value payments remain separate. Check manual editing and the new filters against real canonical records.
-4. **Budgets and upcoming expenses.** Add configurable monthly income, fixed costs and planned savings. Disposable income equals income minus fixed expenses minus planned savings. Show category totals, remaining budget and daily guidance from actual inputs. Warn at 75% and 100%, and when spending runs ahead of plan. Add weekly, monthly, yearly and one-time payments with due date, category, reminders and active status. Support edit, pause and mark paid. Suggest recurring items for confirmation and avoid double-counting.
-5. **Loans.** Collect lender, original amount, outstanding principal, annual rate, start date, tenure, EMI, payment frequency, next payment and interest method. Show principal and interest components, remaining interest, total repayment and estimated completion. Compare extra repayments with the current schedule. State assumptions, validate inputs and explain EMI and prepayment. Test zero interest and payments that cannot cover interest.
-6. **Shopping and bills.** Let users set a budget and add, edit or remove items with quantity and unit price. Show total, remaining balance and percentage used. Warn at 75%, 90% and 100%, and show any excess. Extend bill OCR for items, quantities, prices, subtotal, tax and discounts. Review before saving a session and one expense, retain a bill reference when supported and check for duplicate bills.
-7. **Dashboard and assistant.** Show monthly income, expenses, savings, remaining budget, upcoming payments, recent transactions, category spending, trends and loan status. Extend the existing assistant with answers about spending, safe daily amounts, upcoming bills, affordability and loan interest. Calculate in code, distinguish estimates from actuals, and confirm changes. Preserve chat history and verify English, Tamil and Tanglish.
-8. **Integration and validation.** Test the features together, including existing users, multiple sources, recurring dates, loan calculations and unclear bills. Verify deployment and device behavior in the appropriate environments.
+Absent as product features (only incidental words in health score, AI copy, or Gmail/SMS promo filters):
+
+- Configurable monthly income, fixed costs, planned savings, disposable income, category budgets, 75/100 warnings, pace warning.
+- Upcoming payments (weekly / monthly / yearly / once) with due date, reminder, pause, mark paid.
+- Loans / EMI / prepayment.
+- Shopping list with quantity, unit price, and bill-session review.
+
+Gmail, SMS, manual transactions, reports, PDF, receipt OCR, chat, English + Tamil strings: **code is present**. Treat them as unverified until exercised.
+
+## Next build (owner said continue)
+
+Implement **budgets and upcoming expenses** in the existing frontend. Do not start loans until this phase is in the handoff and pushed.
+
+Rules:
+
+- Preserve existing data and working screens. Reuse current CSS tokens and components (command-console theme, chips, forms, badges).
+- Do not display example salaries, balances, or sample transactions as if they were the user's.
+- Calculate in code. Disposable = monthly income − fixed costs − planned savings. Blank plan stays blank ("not set"), not a fake number.
+- Category totals come from real expense transactions in the current month. Warn at 75% and 100% of a limit only when that limit was saved. Warn when month-to-date spending runs ahead of the disposable pace.
+- Upcoming items: title, amount, category, due date, frequency (`weekly` | `monthly` | `yearly` | `once`), reminder days, paused, mark paid. Edit and soft-delete. Marking paid updates the schedule only. It must **not** insert a second expense. If a similar transaction already exists, say so.
+- Suggest recurring merchants from history for confirmation. Dismissed or already-added merchants must not be suggested again.
+- New IndexedDB version **4** only if needed (`budgetPlan`, `upcomingPayments`). Do not change transaction records or server SQL.
+- Add `frontend/js/services/budgetEngine.js` as pure functions plus `frontend/tests/budgetEngine.test.mjs`. Cover disposable math, 75/100 thresholds, pace, next due after mark-paid, once-only completion, and suggestion deduping.
+- Wire a Budgets page into `router.js`, `app.js` (`NAV_ITEMS`, `buildPages`, `renderPage`), and `i18n` `nav.budgets` in `frontend/i18n/en.js` and `frontend/i18n/ta.js`. Bottom nav already has 6 items at `min-width: 56px`; keep 390px from horizontal overflow.
+- If the app must open with no backend, add an explicit "Continue on this device" path that calls `completeAuth` with a local user id, a non-empty name, and `workType` set so it lands in the main shell. Do not pretend Gmail is connected.
+
+### Files the next agent should touch
+
+- `frontend/js/services/db.js` (version 4 stores)
+- `frontend/js/services/budgetEngine.js` (new, pure)
+- `frontend/js/services/budgetStore.js` (new, Dexie; paise at rest)
+- `frontend/js/pages/budgets.js` (new)
+- `frontend/js/app.js`
+- `frontend/js/router.js`
+- `frontend/i18n/en.js`
+- `frontend/i18n/ta.js`
+- `frontend/tests/budgetEngine.test.mjs` (new)
+- `frontend/js/pages/onboarding.js` only if adding device-local entry
+- this `HANDOFF.md` when the phase is done
+
+### Verify before pushing
+
+1. `node --test frontend/tests/transactionFilters.test.mjs frontend/tests/budgetEngine.test.mjs`
+2. Open the transactions page and the new budgets page. Check empty plan, saved plan math, category totals, overdue vs upcoming, pause, mark paid, and ~390px width.
+3. Confirm existing transactions are unchanged after using budgets.
+
+## Still later (do not start in the same phase)
+
+1. Multiple Gmail accounts and SMS: verify connection and sync UI, Android companion settings, real-device sync.
+2. Unified transactions: one payment seen from Gmail and SMS once; two equal payments stay two; uncertain-match review; manual edit vs the new filters.
+3. Loans: lender, principal, rate, tenure, EMI, frequency, next payment, interest method, extra-repayment compare. State assumptions. Test zero interest and a payment that cannot cover interest.
+4. Shopping and bills: list budget, qty × unit price, 75/90/100 warnings, OCR review before one expense, duplicate-bill check.
+5. Dashboard and assistant: show the new plan, remaining budget, upcoming payments, loan status. Answers computed in code. Keep English, Tamil, and Tanglish. No invented figures.
+6. Cross-feature tests and deploy checks (`DEPLOY_VERCEL.md`, `DEPLOY_FIREBASE.md`).
 
 ## Working agreement
 
-Preserve existing data and working features. Reuse the existing architecture and UI. Do not display example financial values as real. After each major phase, report changed files, database changes, tests and unfinished work, update this handoff and wait for owner approval before the next major phase.
+Preserve existing data and working features. Reuse this architecture and UI. Never present sample financial values as real. After the budgets phase, update this file with changed files, IndexedDB version, tests run, and what is still open, push it, and stop for the owner before loans.
