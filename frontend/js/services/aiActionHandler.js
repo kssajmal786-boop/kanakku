@@ -290,6 +290,11 @@ async function handleCreateTransaction(action) {
     createdAt:     new Date().toISOString(),
   };
 
+  const confirmed = window.confirm(
+    `Save this ${type} of ${(amountPaise / 100).toLocaleString('en-IN')} ${txn.currency || ''} for ${description}?`
+  );
+  if (!confirmed) return { success: false, message: 'Save cancelled.', cancelled: true };
+
   try {
     const added = await addTransaction(txn);
     if (!added) {

@@ -50,7 +50,7 @@ router.use(auth_middleware_1.requireAuth);
 router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_middleware_1.validateGmailSync, async (req, res) => {
     const user = req.user;
     const { since, maxResults, historyId, existingTransactions = [], useGemini = true, // Default to Gemini; client can opt out
-     } = req.body;
+    deferMatching = false, } = req.body;
     logger_1.logger.info('Gmail sync started', {
         userId: user.userId,
         isIncremental: !!historyId,
@@ -191,7 +191,9 @@ router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_mid
         // ── 5. Validate & normalise ──────────────────────────────────────────
         const { valid: validTransactions, invalidCount } = (0, normalizer_service_1.validateBatch)(allParsed);
         // ── 6. Deduplicate against client-provided existing transactions ──────
-        const { unique, duplicatesSkipped } = (0, deduplication_service_1.deduplicateBatch)(validTransactions, existingTransactions);
+        const { unique, duplicatesSkipped } = deferMatching === true
+            ? { unique: validTransactions, duplicatesSkipped: 0 }
+            : (0, deduplication_service_1.deduplicateBatch)(validTransactions, existingTransactions);
         logger_1.logger.info('Gmail sync complete', {
             userId: user.userId,
             emailsFetched: messages.length,
@@ -292,7 +294,7 @@ router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_mid
  */
 router.post('/search-transactions', rateLimit_middleware_1.generalRateLimiter, async (req, res) => {
     const user = req.user;
-    const { startDate, endDate, query, limit, existingTransactions = [], useGemini = true, } = req.body;
+    const { startDate, endDate, query, limit, existingTransactions = [], useGemini = true, deferMatching = false, } = req.body;
     if (!startDate || !endDate || typeof startDate !== 'string' || typeof endDate !== 'string') {
         (0, response_1.sendError)(res, 'startDate and endDate are required in YYYY-MM-DD format.', 400, 'INVALID_DATE_RANGE');
         return;
@@ -337,6 +339,7 @@ router.post('/search-transactions', rateLimit_middleware_1.generalRateLimiter, a
             fetchBudget: limit ? Math.min(limit, config_1.config.gmail.maxMessageFetches) : config_1.config.gmail.maxMessageFetches,
             existingTransactions,
             useGemini,
+            deferMatching: deferMatching === true,
         });
         await db_1.db.upsertGmailSyncState({
             user_id: user.userId,

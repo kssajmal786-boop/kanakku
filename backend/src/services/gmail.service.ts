@@ -775,6 +775,7 @@ export interface SearchTransactionsByDateOptions {
   fetchBudget?: number;
   existingTransactions?: CanonicalTransaction[];
   useGemini?: boolean;
+  deferMatching?: boolean;
 }
 
 export interface SearchTransactionsByDateResult {
@@ -813,6 +814,7 @@ export async function searchGmailTransactionsByDate(
     fetchBudget = config.gmail.maxMessageFetches,
     existingTransactions = [],
     useGemini = true,
+    deferMatching = false,
   } = options;
 
   // Validate dates
@@ -1038,7 +1040,9 @@ export async function searchGmailTransactionsByDate(
 
   // 7. Validate and deduplicate
   const { valid } = validateBatch(extractedTransactions);
-  const { unique, duplicatesSkipped } = deduplicateBatch(valid, existingTransactions);
+  const { unique, duplicatesSkipped } = deferMatching
+    ? { unique: valid, duplicatesSkipped: 0 }
+    : deduplicateBatch(valid, existingTransactions);
 
   // Filter to transactions strictly within requested date range
   const matchedTransactions = unique.filter((t) => {

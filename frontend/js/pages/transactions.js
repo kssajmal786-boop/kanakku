@@ -12,6 +12,7 @@ import {
 } from '../services/transactionsAdapter.js';
 import { formatCurrency, getCurrencySymbol } from '../services/currency.js';
 import { filterTransactionView } from '../services/transactionFilters.js';
+import { getTransactionReviews, resolveTransactionReview } from '../services/transactionReview.js';
 
 // ── State ──────────────────────────────────────────────────
 let _filters  = { type: 'all', paymentMethod: 'all', category: 'all', source: 'all', query: '' };
@@ -40,6 +41,7 @@ export async function renderTransactions(container) {
   _container = container;
 
   container.innerHTML = `
+    <div id="transaction-reviews" class="section" hidden></div>
     <!-- Search -->
     <div class="section animate-fade-in-up" style="margin-bottom:var(--space-3);">
       <div class="search-bar" id="txn-search-bar">
@@ -100,9 +102,46 @@ export async function renderTransactions(container) {
     </div>
   `;
 
-  await loadTransactions();
+  await Promise.all([loadTransactions(), renderTransactionReviews(container)]);
   setupHandlers();
   import('../i18n.js').then(({ rerender }) => rerender());
+}
+
+async function renderTransactionReviews(container) {
+  const section = container.querySelector('#transaction-reviews');
+  if (!section) return;
+  try {
+    const rows = await getTransactionReviews();
+    section.hidden = !rows.length;
+    if (!rows.length) return;
+    const describe = txn => `${escapeHtml(txn.merchant || txn.description || 'Transaction')} ·
+      ${escapeHtml(String(txn.date).slice(0, 10))} · ${escapeHtml(txn.currency || 'INR')}
+      ${escapeHtml((txn.amount / 100).toLocaleString('en-IN'))} · ${escapeHtml(txn.type)}`;
+    section.innerHTML = `<div class="console-panel"><h2 class="section-title">${t('importReview.title')}</h2>
+      <p class="text-sm text-muted">${t('importReview.help')}</p>
+      ${rows.map(row => `<div class="budget-row"><div>
+        <p><strong>${t('importReview.imported')}</strong> · ${describe(row.incoming)}</p>
+        ${row.candidates.map(c => `<p class="text-sm">${t('importReview.existing')} · ${describe(c)}</p>
+          <button class="btn btn-secondary" data-review="${escapeHtml(row.id)}" data-choice="${escapeHtml(c.id)}">${t('importReview.merge')}</button>`).join('')}
+        <button class="btn btn-secondary" data-review="${escapeHtml(row.id)}" data-choice="separate">${t('importReview.separate')}</button>
+      </div></div>`).join('')}</div>`;
+    section.onclick = async event => {
+      const button = event.target.closest('[data-review]');
+      if (!button) return;
+      button.disabled = true;
+      try {
+        await resolveTransactionReview(button.dataset.review, button.dataset.choice);
+        await Promise.all([loadTransactions(), renderTransactionReviews(container)]);
+        window.dispatchEvent(new CustomEvent('cashflow:transactions-updated'));
+      } catch {
+        button.disabled = false;
+        window.alert(t('importReview.changed'));
+      }
+    };
+  } catch {
+    section.hidden = false;
+    section.textContent = t('importReview.failed');
+  }
 }
 
 // ── Load & Render List ─────────────────────────────────────

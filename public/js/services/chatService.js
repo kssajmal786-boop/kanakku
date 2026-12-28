@@ -15,6 +15,9 @@ import { getDailySummary, getPeriodSummary, getRecentTransactions } from './tran
 import { calculateHealthScore } from './healthScore.js';
 import { getState } from '../store.js';
 import { executeFinancialTool } from './financialTools.js';
+import { getCurrentCurrency } from './currency.js';
+import { getFinancialOverview } from './financialOverview.js';
+import { answerFinancialQuestion } from './financialAnswers.js';
 
 // ─── IndexedDB Conversation Helpers ───────────────────────────
 
@@ -338,6 +341,14 @@ function formatToolResult(toolName, data) {
  * @returns {Promise<{text: string, action: object|null}>}
  */
 export async function sendMessage(text, lang = 'en', conversationId = null, onStatusUpdate = null) {
+  let overview = null;
+  try {
+    overview = await getFinancialOverview(getCurrentCurrency().code);
+  } catch (err) {
+    console.warn('Monthly overview unavailable for this conversation', err);
+  }
+  const localAnswer = answerFinancialQuestion(text, overview, lang);
+  if (localAnswer) return { text: localAnswer, action: null };
   const today = new Date().toISOString().substring(0, 10);
   const monthStart = new Date();
   monthStart.setDate(1);
@@ -353,6 +364,15 @@ export async function sendMessage(text, lang = 'en', conversationId = null, onSt
   const user = getState('user') || {};
 
   const financialContext = {
+    monthlyPlanning: overview ? {
+      currency: overview.currency, units: 'minor units (100 per currency unit)',
+      month: overview.month, recordedIncome: overview.income, recordedExpenses: overview.expenses,
+      netCashFlow: overview.netCashFlow, plannedSavings: overview.plannedSavings,
+      remainingBudget: overview.remaining, estimatedDailyLimit: overview.daily,
+      upcoming: overview.upcoming, loanOutstanding: overview.loanOutstanding,
+      loans: overview.loans.map(({ outstanding, remainingInterest, status }) => ({ outstanding, remainingInterest, status })),
+      categories: overview.categories.slice(0, 6),
+    } : undefined,
     today: {
       totalIncome: daily.totalIncome,
       totalExpenses: daily.totalExpenses,

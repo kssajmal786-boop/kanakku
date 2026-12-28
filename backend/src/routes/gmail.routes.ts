@@ -74,12 +74,14 @@ router.post(
       historyId,
       existingTransactions = [],
       useGemini = true,  // Default to Gemini; client can opt out
+      deferMatching = false,
     } = req.body as {
       since?: string;
       maxResults?: number;
       historyId?: string;
       existingTransactions?: Partial<CanonicalTransaction>[];
       useGemini?: boolean;
+      deferMatching?: boolean;
     };
 
     logger.info('Gmail sync started', {
@@ -244,10 +246,9 @@ router.post(
       const { valid: validTransactions, invalidCount } = validateBatch(allParsed);
 
       // ── 6. Deduplicate against client-provided existing transactions ──────
-      const { unique, duplicatesSkipped } = deduplicateBatch(
-        validTransactions,
-        existingTransactions as CanonicalTransaction[]
-      );
+      const { unique, duplicatesSkipped } = deferMatching === true
+        ? { unique: validTransactions, duplicatesSkipped: 0 }
+        : deduplicateBatch(validTransactions, existingTransactions as CanonicalTransaction[]);
 
       logger.info('Gmail sync complete', {
         userId: user.userId,
@@ -370,6 +371,7 @@ router.post(
       limit,
       existingTransactions = [],
       useGemini = true,
+      deferMatching = false,
     } = req.body as {
       startDate?: string;
       endDate?: string;
@@ -377,6 +379,7 @@ router.post(
       limit?: number;
       existingTransactions?: CanonicalTransaction[];
       useGemini?: boolean;
+      deferMatching?: boolean;
     };
 
     if (!startDate || !endDate || typeof startDate !== 'string' || typeof endDate !== 'string') {
@@ -425,6 +428,7 @@ router.post(
         fetchBudget: limit ? Math.min(limit, config.gmail.maxMessageFetches) : config.gmail.maxMessageFetches,
         existingTransactions,
         useGemini,
+        deferMatching: deferMatching === true,
       });
 
       await db.upsertGmailSyncState({

@@ -11,7 +11,7 @@
 
 import { api } from './apiClient.js';
 import { getDB } from './db.js';
-import { addTransactions, getDedupSignals } from './transactionStore.js';
+import { importForReview } from './transactionReview.js';
 
 const SYNC_META_KEY = 'gmail_sync';
 
@@ -90,13 +90,6 @@ export async function syncGmailDateRange({
 
   progress({ status: 'starting', message: `Searching Gmail for ${startDate} to ${endDate}...` });
 
-  // Deduplication signals
-  progress({ status: 'preparing', message: 'Checking existing transactions...' });
-  let existingSignals = [];
-  try {
-    existingSignals = await getDedupSignals();
-  } catch (_) {}
-
   progress({
     status: 'fetching',
     message: `Searching financial emails from ${startDate} to ${endDate}...`,
@@ -108,8 +101,8 @@ export async function syncGmailDateRange({
       startDate,
       endDate,
       query,
-      existingTransactions: existingSignals.slice(0, 1000),
       useGemini,
+      deferMatching: true,
     });
   } catch (err) {
     if (err.message.includes('GMAIL_AUTH_EXPIRED') || err.message.includes('auth expired')) {
@@ -199,7 +192,7 @@ export async function syncGmailDateRange({
   let storeResult = { added: 0, skipped: 0 };
   if (transactions.length > 0) {
     try {
-      storeResult = await addTransactions(transactions);
+      storeResult = await importForReview(transactions);
     } catch (err) {
       return {
         success: false,
@@ -219,6 +212,7 @@ export async function syncGmailDateRange({
       messagesFetched,
       messagesDeferred,
       newTransactions: storeResult.added,
+      reviewQueued: storeResult.review || 0,
       duplicatesSkipped: duplicatesSkipped + storeResult.skipped,
       parseFailures,
       needsReview,
@@ -239,6 +233,7 @@ export async function syncGmailDateRange({
     messagesFetched,
     messagesDeferred,
     newTransactions: storeResult.added,
+    reviewQueued: storeResult.review || 0,
     duplicatesSkipped: duplicatesSkipped + storeResult.skipped,
     parseFailures,
     needsReview,
@@ -278,14 +273,6 @@ export async function syncGmail({ force = false, startDate, endDate, onProgress,
   const meta = await getSyncMeta();
   const historyId = force ? null : meta.historyId;
 
-  // Get existing transaction dedup signals to send to server
-  // (lightweight — no financial content, just IDs/amounts/dates)
-  progress({ status: 'preparing', message: 'Preparing sync...' });
-  let existingSignals = [];
-  try {
-    existingSignals = await getDedupSignals();
-  } catch (_) {}
-
   progress({
     status: 'fetching',
     message: historyId
@@ -299,7 +286,7 @@ export async function syncGmail({ force = false, startDate, endDate, onProgress,
     syncResponse = await api.post('/gmail/sync', {
       historyId: historyId || undefined,
       since: force ? undefined : (meta.lastSyncAt || undefined),
-      existingTransactions: existingSignals.slice(0, 500), // cap at 500 for request size
+      deferMatching: true,
     });
   } catch (err) {
     // Handle specific errors
@@ -370,7 +357,7 @@ export async function syncGmail({ force = false, startDate, endDate, onProgress,
   let storeResult = { added: 0, skipped: 0 };
   if (transactions.length > 0) {
     try {
-      storeResult = await addTransactions(transactions);
+      storeResult = await importForReview(transactions);
     } catch (err) {
       return {
         success: false,
@@ -390,6 +377,7 @@ export async function syncGmail({ force = false, startDate, endDate, onProgress,
       messagesFetched: messagesFetched || totalEmailsProcessed,
       messagesDeferred,
       newTransactions: storeResult.added,
+      reviewQueued: storeResult.review || 0,
       duplicatesSkipped: duplicatesSkipped + storeResult.skipped,
       parseFailures,
       needsReview,
@@ -408,6 +396,7 @@ export async function syncGmail({ force = false, startDate, endDate, onProgress,
     messagesFetched: messagesFetched || totalEmailsProcessed,
     messagesDeferred,
     newTransactions: storeResult.added,
+    reviewQueued: storeResult.review || 0,
     duplicatesSkipped: duplicatesSkipped + storeResult.skipped,
     parseFailures,
     totalEmailsProcessed,

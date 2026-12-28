@@ -98,6 +98,7 @@ export interface SearchTransactionsByDateOptions {
     fetchBudget?: number;
     existingTransactions?: CanonicalTransaction[];
     useGemini?: boolean;
+    deferMatching?: boolean;
 }
 export interface SearchTransactionsByDateResult {
     status: 'SUCCESS' | 'NO_MATCHES' | 'QUOTA_EXCEEDED' | 'GMAIL_AUTH_REQUIRED' | 'FAILED';

@@ -1,5 +1,12 @@
 // English translations
 export default {
+  importReview: {
+    title: 'Review imported transactions',
+    help: 'Choose whether each import matches an existing transaction.',
+    imported: 'Imported', existing: 'Existing', merge: 'Merge with this transaction',
+    separate: 'Keep separate', failed: 'Imported transaction reviews could not be loaded.',
+    changed: 'This match could not be saved. Refresh and review it again.',
+  },
   // ===== App =====
   app: {
     name: 'Kanakku',

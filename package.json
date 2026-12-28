@@ -10,6 +10,7 @@
   "scripts": {
     "prepare-public": "node scripts/prepare-public.js",
     "build": "node scripts/prepare-public.js && npm run build --workspace=backend",
+    "test:frontend": "node scripts/test-frontend.js",
     "start": "npm run start --workspace=backend",
     "dev:backend": "npm run dev --workspace=backend",
     "dev:frontend": "npm run dev --workspace=frontend"

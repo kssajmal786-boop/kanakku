@@ -1,5 +1,37 @@
 # Smart Finance handoff
 
+## Update 2026-12-28 — dashboard, assistant and import review
+
+### Implemented
+
+- The dashboard now shows monthly recorded income and expenses, net cash flow, planned savings, remaining budget, daily estimate, upcoming bills, category spending, six months of spending, loans and recent transactions. Financial signals remain available in a collapsible section.
+- The existing chat answers common budget, spending, bill, loan and savings questions from the same local calculations in English, Tamil and Tanglish. Other requests continue through the existing assistant. Creating an assistant transaction now asks for confirmation.
+- Imported Gmail and SMS records can be matched locally using source IDs and transaction references. Possible matches go to a review queue on the Transactions page, where users can merge or keep them separate. Matching amounts alone do not merge records.
+- Gmail has an optional deferred-matching response for the updated client. Existing clients retain their previous behavior. SMS is acknowledged after the local import or review queue is saved.
+- Added `npm run test:frontend` to run all frontend tests on Windows and other platforms.
+
+### Files and data
+
+- Main changes are `frontend/js/services/financialOverview.js`, `financialAnswers.js`, `transactionReview.js`, `chatService.js`, `aiActionHandler.js`, `gmailSync.js`, `smsSync.js`, and the dashboard and transactions pages.
+- Updated translations, styles, `backend/src/routes/gmail.routes.ts`, `backend/src/services/gmail.service.ts`, and generated static output.
+- IndexedDB version 7 adds `transactionReviews`. Existing ledger, budget, loan, shopping and chat records remain in place.
+
+### Verification and limits
+
+- `npm run build` passed. `npm run test:frontend` passed 33 tests, including simulated dashboard and review flows and a version 6 to 7 upgrade.
+- Seven backend financial parser, normalization, matching and date-range suites passed 88 tests.
+- Cash flow and planned savings are shown separately. The app does not track an actual savings-account balance. Loan interest and daily spending are estimates.
+- Live Gmail, Android SMS, camera OCR, browser layouts and deployed integrations remain unverified. Android build was not run because Gradle is unavailable in this environment.
+- Multiple independently connected Gmail accounts remain unfinished. The existing integration still supports its previous connection flow. The requested security review was not performed.
+
+### Remaining work
+
+- Complete the multiple-account integration and verify individual and all-account syncing with real accounts, including partial failures and migration of existing connections.
+- Verify Android companion sync on a device and exercise live Gmail/SMS matching, OCR and deployment. Confirm that imported records and review choices persist across retries.
+- Complete the outstanding final review and deployment checks before treating the full master brief as complete.
+
+---
+
 ## Update 2026-12-28 — shopping and bill review
 
 ### Implemented
