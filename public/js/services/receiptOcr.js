@@ -6,6 +6,25 @@
 // images or financial data leave the device.
 // ============================================================
 
+import { findReceiptTotal } from './receiptTotals.js';
+import { localDay, validDay } from './budgetEngine.js';
+
+export function findReceiptDate(text) {
+  const pad = n => String(n).padStart(2, '0');
+  const make = (year, month, day) => {
+    const value = year + '-' + pad(month) + '-' + pad(day);
+    return validDay(value) ? value : null;
+  };
+  let match = String(text || '').match(/\b(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})\b/);
+  if (match) return make(match[1], match[2], match[3]);
+  match = String(text || '').match(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/);
+  if (match) return make(match[3], match[2], match[1]);
+  match = String(text || '').match(/\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{4})\b/i);
+  if (!match) return null;
+  const month = ['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'].indexOf(match[2].toLowerCase()) + 1;
+  return make(match[3], month, match[1]);
+}
+
 /**
  * Common merchant keyword lookup for auto-categorization
  */
@@ -63,8 +82,7 @@ export async function preprocessReceiptImage(file) {
         const data = imgData.data;
 
         // Contrast boost factor
-        const contrast = 1.25;
-        const factor = (259 * (contrast + 255)) / (255 * (259 - contrast));
+        const factor = 1.25;
 
         for (let i = 0; i < data.length; i += 4) {
           // Grayscale luminance conversion (Rec 709)
@@ -174,80 +192,14 @@ export function parseReceiptText(text) {
   // 3. Extract Amount
   // Search for labeled totals: "Total", "Grand Total", "Net Amount", "Amount Paid", "Total Payable"
   let amount = 0;
-  const totalRegex = /(?:grand\s*total|net\s*amount|total\s*payable|total\s*amount|total|bill\s*amount|amount\s*paid|subtotal|balance|rs\.?|inr|₹)\s*[:=]?\s*(?:rs\.?|inr|₹)?\s*([0-9,]+(?:\.[0-9]{1,2})?)/gi;
-
-  let totalMatches = [];
-  let match;
-  while ((match = totalRegex.exec(cleanText)) !== null) {
-    const rawVal = match[1].replace(/,/g, '');
-    const val = parseFloat(rawVal);
-    if (Number.isFinite(val) && val > 0 && val < 1000000) {
-      totalMatches.push({ line: match[0], val });
-    }
-  }
-
-  if (totalMatches.length > 0) {
-    // Prefer lines containing "Grand Total" or "Total" or pick the maximum labeled amount
-    const grand = totalMatches.find(m => /grand\s*total|net\s*amount|total\s*payable/i.test(m.line));
-    if (grand) {
-      amount = grand.val;
-    } else {
-      // Pick highest total found
-      amount = Math.max(...totalMatches.map(m => m.val));
-    }
-  } else {
-    // Fallback: look for general amounts with currency or decimals
-    const numRegex = /(?:₹|rs\.?|inr)?\s*([0-9,]+\.[0-9]{2})\b/gi;
-    const allNums = [];
-    while ((match = numRegex.exec(cleanText)) !== null) {
-      const v = parseFloat(match[1].replace(/,/g, ''));
-      if (Number.isFinite(v) && v > 0 && v < 1000000) allNums.push(v);
-    }
-    if (allNums.length > 0) {
-      amount = Math.max(...allNums);
-    }
+  const labelledTotal = findReceiptTotal(cleanText);
+  if (labelledTotal !== null) {
+    amount = labelledTotal / 100;
   }
 
   // 4. Extract Date
-  let date = new Date().toISOString().split('T')[0]; // Default to today
-  // Date patterns: DD/MM/YYYY, DD-MM-YYYY, YYYY-MM-DD, DD Mon YYYY
-  const datePatterns = [
-    /\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/,
-    /\b(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})\b/,
-    /\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{4})\b/i,
-  ];
-
-  for (const pat of datePatterns) {
-    const dMatch = cleanText.match(pat);
-    if (dMatch) {
-      try {
-        let dStr = '';
-        if (dMatch[3] && dMatch[3].length === 4 && isNaN(dMatch[2])) {
-          // DD Mon YYYY
-          const parsed = new Date(`${dMatch[2]} ${dMatch[1]}, ${dMatch[3]}`);
-          if (!isNaN(parsed.getTime())) dStr = parsed.toISOString().split('T')[0];
-        } else if (dMatch[3] && dMatch[3].length === 4) {
-          // DD/MM/YYYY
-          const d = parseInt(dMatch[1], 10);
-          const m = parseInt(dMatch[2], 10) - 1;
-          const y = parseInt(dMatch[3], 10);
-          const parsed = new Date(y, m, d);
-          if (!isNaN(parsed.getTime())) dStr = parsed.toISOString().split('T')[0];
-        } else if (dMatch[1] && dMatch[1].length === 4) {
-          // YYYY/MM/DD
-          const y = parseInt(dMatch[1], 10);
-          const m = parseInt(dMatch[2], 10) - 1;
-          const d = parseInt(dMatch[3], 10);
-          const parsed = new Date(y, m, d);
-          if (!isNaN(parsed.getTime())) dStr = parsed.toISOString().split('T')[0];
-        }
-        if (dStr) {
-          date = dStr;
-          break;
-        }
-      } catch (_) {}
-    }
-  }
+  // Keep the date editable when the receipt has no valid date.
+  const date = findReceiptDate(cleanText) || localDay();
 
   // 5. Detect Payment Method
   let paymentMethod = 'cash';

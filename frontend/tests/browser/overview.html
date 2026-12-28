@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Financial overview browser fixture</title>
+  <link rel="stylesheet" href="/css/design-system.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/layouts.css">
+  <link rel="stylesheet" href="/css/animations.css">
+  <script src="https://cdn.jsdelivr.net/npm/dexie@3.2.4/dist/dexie.min.js"></script>
+</head>
+<body>
+  <main class="shell-main">
+    <p>Browser fixture · synthetic data</p>
+    <div id="main-content" class="main-content">Loading fixture…</div>
+  </main>
+  <script type="module">
+    import { getDB } from '/js/services/db.js';
+    import { localDay } from '/js/services/budgetEngine.js';
+    import { renderDashboard } from '/js/pages/dashboard.js';
+    const root = document.querySelector('#main-content');
+    try {
+      if (!window.Dexie) throw new Error('The Dexie dependency could not be loaded.');
+      const db = getDB();
+      const today = localDay();
+      const month = today.slice(0, 7);
+      await db.transactions.bulkPut([
+        { id: 'fixture-income', date: today, type: 'income', amount: 3000000, currency: 'INR', source: 'manual', category: 'salary', merchant: 'Sample salary' },
+        { id: 'fixture-food', date: today, type: 'expense', amount: 150000, currency: 'INR', source: 'manual', category: 'food', merchant: 'Sample groceries' },
+        { id: 'fixture-bills', date: today, type: 'expense', amount: 50000, currency: 'INR', source: 'manual', category: 'bills', merchant: 'Sample utilities' }
+      ]);
+      await db.budgetPlans.put({ id: month + ':INR', month, currency: 'INR',
+        expectedIncome: 3000000, plannedSavings: 500000, categoryLimits: { food: 400000 } });
+      await db.upcomingPayments.put({ id: 'fixture-rent', title: 'Sample rent', amount: 300000,
+        currency: 'INR', dueDate: today, frequency: 'monthly', active: true, paid: {} });
+      await renderDashboard(root);
+    } catch (error) {
+      root.textContent = 'Fixture could not load: ' + error.message;
+    }
+  </script>
+</body>
+</html>

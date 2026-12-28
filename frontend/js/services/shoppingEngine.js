@@ -1,4 +1,5 @@
 import { parseAmount, validDay } from './budgetEngine.js';
+import { findReceiptTotal } from './receiptTotals.js';
 
 export const normalizeMerchant = value => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -75,7 +76,6 @@ export function parseBillDetails(text) {
       continue;
     }
     if (/^(?:grand\s*total|net\s*amount|amount\s*paid|total\s*(?:payable|amount)?\b|bill\s*amount)/i.test(line)) {
-      result.total = lastAmount(line);
       continue;
     }
     if (/^(?:cash|change|balance|payment|paid|upi|card|gst|date|time|invoice|receipt|bill|thank|round|qty|quantity)\b/i.test(line)) continue;
@@ -91,6 +91,7 @@ export function parseBillDetails(text) {
     }
   }
   if (result.tax === null && hasTaxParts) result.tax = taxParts;
+  result.total = findReceiptTotal(text);
   return result;
 }
 

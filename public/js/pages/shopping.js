@@ -189,7 +189,7 @@ export async function renderShopping(container) {
     review = { currency, items, merchant: parsed?.merchant || '', date: parsed?.date || localDay(),
       paymentMethod: parsed?.paymentMethod || 'unknown', category: 'shopping', billNumber: parsed?.billNumber || '',
       fingerprint: parsed?.fingerprint || null, source: parsed ? 'receipt' : 'manual',
-      subtotal, discount, tax, total: parsed?.total ?? Math.max(0, subtotal - discount + tax) };
+      subtotal, discount, tax, total: parsed ? (parsed.total ?? null) : Math.max(0, subtotal - discount + tax) };
     matches = null;
     notice = '';
     draw();

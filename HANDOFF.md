@@ -1,5 +1,16 @@
 # Smart Finance handoff
 
+## Update 2026-12-28 — receipt verification
+
+- Improved receipt total extraction to prefer explicitly labelled final amounts and leave unclear totals blank for review. Both receipt entry and shopping review use the same logic.
+- Receipt dates now validate calendar dates without timezone shifts or rollover. Image preprocessing applies the intended contrast multiplier.
+- Added synthetic receipt tests in `frontend/tests/receiptOcr.test.mjs` and a synthetic dashboard browser fixture at `frontend/tests/browser/overview.html`. To view it locally, run `python -m http.server 8765 --bind 127.0.0.1 --directory frontend` from the repository root and open `http://127.0.0.1:8765/tests/browser/overview.html`. It loads the same Dexie CDN dependency as the app.
+- `npm run build` and all 36 frontend tests passed, including the synthetic receipt and shopping tests. Static output was regenerated.
+- The in-app browser could not reach the local server and the sandboxed Edge launch failed, so visual layout and real-image OCR remain unverified. The fixture is excluded from static builds.
+- Multiple Gmail accounts, live Android/Gmail verification and the requested security review remain incomplete. No live accounts or devices were used.
+
+---
+
 ## Update 2026-12-28 — dashboard, assistant and import review
 
 ### Implemented

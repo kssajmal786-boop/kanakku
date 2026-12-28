@@ -79,6 +79,19 @@ test('shopping draft, live warning and confirmed checkout preserve the ledger on
     submit('review');
     await waitFor(async () => (await db.transactions.count()) === 2);
 
+    await waitFor(() => !!root.querySelector('#shopping-scan'));
+    window.Tesseract = { recognize: async () => ({ data: {
+      text: 'Corner Market\nSubtotal ₹40.00\nTotal Tax 2.00'
+    } }) };
+    root.querySelector('[name="budget"]').value = '100';
+    const unclearScan = root.querySelector('#shopping-scan');
+    Object.defineProperty(unclearScan, 'files', { value: [new Blob(['test'])] });
+    unclearScan.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await waitFor(() => !!root.querySelector('[data-shop-form="review"]'));
+    assert.equal(root.querySelector('[name="total"]').value, '');
+    assert.equal(await db.transactions.count(), 2);
+    click('cancel-review');
+
     const existingBill = { ...session.bill, merchant: 'Another market', billNumber: 'D789',
       fingerprint: null, source: 'receipt' };
     const existingId = await saveReviewedReceipt(existingBill);
