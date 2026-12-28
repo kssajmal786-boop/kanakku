@@ -10,6 +10,7 @@ import { renderDashboard }    from './pages/dashboard.js';
 import { renderChat }         from './pages/chat.js';
 import { renderTransactions } from './pages/transactions.js';
 import { renderBudgets } from './pages/budgets.js';
+import { renderLoans } from './pages/loans.js';
 import { renderReports }      from './pages/reports.js';
 import { renderStatements }   from './pages/statements.js';
 import { renderSettings }     from './pages/settings.js';
@@ -209,6 +210,7 @@ export function showMainApp() {
 
   // Init router (will render correct page)
   on('/budgets', () => renderPage('budgets'));
+  on('/loans', () => renderPage('loans'));
   initRouter();
 
   // Initial page render
@@ -226,6 +228,7 @@ const NAV_ITEMS = [
   { id: 'chat',         icon: iconChat(),    key: 'nav.chat'         },
   { id: 'transactions', icon: iconList(),    key: 'nav.transactions' },
   { id: 'budgets',      icon: iconChart(),   key: 'nav.budgets'      },
+  { id: 'loans',        icon: iconChart(),   key: 'nav.loans'        },
   { id: 'reports',      icon: iconChart(),   key: 'nav.reports'      },
   { id: 'gmail',        icon: iconMail(),    key: 'nav.gmail'        },
   { id: 'settings',     icon: iconSettings(),key: 'nav.settings'     },
@@ -237,7 +240,7 @@ function buildBottomNav() {
 
   navEl.innerHTML = `
     <div class="bottom-nav-inner">
-      ${NAV_ITEMS.filter(item => item.id !== 'budgets').map(item => `
+      ${NAV_ITEMS.filter(item => !['budgets', 'loans'].includes(item.id)).map(item => `
         <button class="nav-item" data-page="${item.id}" aria-label="${t(item.key)}">
           <div class="nav-icon-wrap">${item.icon}</div>
           <span class="nav-label" data-i18n="${item.key}"></span>
@@ -282,7 +285,7 @@ function buildDesktopSidebar() {
   el.querySelectorAll('.desktop-nav-item').forEach(btn => {
     btn.addEventListener('click', () => {
       navigate(`/${btn.dataset.page}`);
-      if (btn.dataset.page !== 'budgets') renderPage(btn.dataset.page);
+      if (!['budgets', 'loans'].includes(btn.dataset.page)) renderPage(btn.dataset.page);
     });
   });
 
@@ -329,7 +332,7 @@ function buildPages() {
   const pagesContainer = document.getElementById('pages-container');
   if (!pagesContainer) return;
 
-  const pages = ['dashboard','chat','transactions','budgets','reports','statements','gmail','settings'];
+  const pages = ['dashboard','chat','transactions','budgets','loans','reports','statements','gmail','settings'];
   pagesContainer.innerHTML = pages.map(p => `
     <div id="page-${p}" class="page" role="main">
       <div class="container" id="page-${p}-content"></div>
@@ -358,6 +361,7 @@ export function renderPage(page, options = {}) {
     case 'chat':         renderChat(content, options);         break;
     case 'transactions': renderTransactions(content, options); break;
     case 'budgets':      renderBudgets(content, options);      break;
+    case 'loans':        renderLoans(content, options);        break;
     case 'reports':      renderReports(content, options);      break;
     case 'statements':   renderStatements(content, options);   break;
     case 'gmail':        renderGmailSync(content, options);    break;

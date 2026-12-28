@@ -10,6 +10,7 @@ const ROUTES = {
   '/chat':        'chat',
   '/transactions':'transactions',
   '/budgets':     'budgets',
+  '/loans':       'loans',
   '/reports':     'reports',
   '/statements':  'statements',
   '/gmail':       'gmail',

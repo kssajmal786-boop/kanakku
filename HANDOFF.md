@@ -1,5 +1,28 @@
 # Smart Finance handoff
 
+## Update 2026-12-28 — loan management
+
+### Implemented
+
+- Added a Loans page with add, edit, view and archive actions, accessible from the dashboard and desktop sidebar.
+- Added fixed-rate reducing-balance and interest-only estimates, a payment estimator, principal/interest schedules, and extra-payment comparisons showing estimated interest and time saved.
+- Added input validation, explanations of loan terms, and English and Tamil labels. Estimates exclude fees, changing rates and irregular dates.
+- Loan plans are stored locally. They do not create ledger transactions or budget schedules automatically.
+
+### Data and files
+
+- IndexedDB version 5 adds the `loans` store. Existing ledger and budget data are unchanged.
+- Main files are `frontend/js/pages/loans.js`, `frontend/js/services/loanEngine.js`, `loanStore.js` and `db.js`, plus navigation, translations and styles.
+- Tests are in `frontend/tests/loanEngine.test.mjs` and `loanScreen.test.mjs`. Static output was regenerated.
+
+### Verification and remaining work
+
+- Eight focused loan tests passed, including the version 4 to 5 upgrade and a simulated screen flow. The screen test uses jsdom and in-memory IndexedDB.
+- Real-browser layout and lender-specific calculations remain unverified. Interest-only principal is due on the last scheduled date within the original term. Other rate methods are not supported.
+- Next phase is shopping and bill review. Dashboard and assistant improvements, live integrations, uncertain transaction matching and broader validation remain open. Review this phase with the owner before proceeding.
+
+---
+
 ## Update 2026-12-28 — budgets and upcoming expenses
 
 The full GitHub branch was cloned locally and the next budgeting phase was implemented. Earlier notes below describe the previous pass.
