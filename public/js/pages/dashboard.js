@@ -39,6 +39,9 @@ export async function renderDashboard(container) {
     </div>
 
     <!-- Stat Grid -->
+    <div class="section" style="margin-bottom:var(--space-3);">
+      <a class="btn btn-secondary" href="#/budgets" id="dashboard-budgets">${t('nav.budgets')}</a>
+    </div>
     <div class="section console-stat-grid animate-fade-in-up delay-1">
       ${statCard({
         eyebrow: t('dashboard.todayIncome'),
@@ -184,6 +187,11 @@ export async function renderDashboard(container) {
       </div>
     </div>
   `;
+
+  container.querySelector('#dashboard-budgets')?.addEventListener('click', event => {
+    event.preventDefault();
+    navigate('/budgets');
+  });
 
   // Load username
   import('../store.js').then(({ getState }) => {

@@ -27,7 +27,7 @@ fs.cpSync(FRONTEND_DIR, OUT_DIR, {
   recursive: true,
   filter: (src) => {
     const filename = path.basename(src);
-    if (filename === 'server.js' || filename === 'package.json') {
+      if (filename === 'server.js' || filename === 'package.json' || filename === 'tests') {
       return false;
     }
     return true;
@@ -42,7 +42,7 @@ if (fs.existsSync(PUBLIC_DIR)) {
     recursive: true,
     filter: (src) => {
       const filename = path.basename(src);
-      if (filename === 'server.js' || filename === 'package.json') {
+      if (filename === 'server.js' || filename === 'package.json' || filename === 'tests') {
         return false;
       }
       return true;

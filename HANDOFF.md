@@ -1,5 +1,38 @@
 # Smart Finance handoff
 
+## Update 2026-12-28 — budgets and upcoming expenses
+
+The full GitHub branch was cloned locally and the next budgeting phase was implemented. Earlier notes below describe the previous pass.
+
+### Implemented
+
+- Added a Budgets page, reachable from the dashboard and desktop sidebar, with monthly income, savings, category limits, disposable income, remaining budget and estimated daily spending.
+- Added weekly, monthly, yearly and one-time expense schedules, reminders in the page, pause/resume, editing, removal and paid history.
+- Paid schedules can link to an existing same-amount expense in the same month. Linking avoids double-counting in the remaining budget and never inserts a ledger transaction.
+- Added optional recurring suggestions based on recorded expenses, with review and dismissal.
+- Added English and Tamil labels and responsive styling.
+
+### Data and files
+
+- IndexedDB version 4 adds `budgetPlans`, `upcomingPayments` and `budgetPreferences`. Existing ledger records are unchanged.
+- Main changes are in `frontend/js/pages/budgets.js`, `frontend/js/services/budgetEngine.js`, `budgetStore.js` and `db.js`. Navigation, translations and layout were updated.
+- Added focused engine and screen tests under `frontend/tests/`. Updated npm development dependencies and the lockfile for the tests. Static output was regenerated and the preparation script now excludes tests.
+
+### Verification and limits
+
+- `npm run build` passed. No backend source changed, so unrelated regenerated backend output was left at the branch baseline.
+- `node --test frontend/tests/transactionFilters.test.mjs frontend/tests/budgetEngine.test.mjs frontend/tests/budgetScreen.test.mjs` passed with 15 tests. The screen test uses jsdom and in-memory IndexedDB, including an additive upgrade and paid-link flow.
+- Real-browser layout, device behavior and live integrations remain unverified. Reminders currently appear inside the budget page. Background notifications are not implemented.
+- Budget calculations use recorded expenses in the selected currency. Refunds are not deducted from expense totals. Unlinked expenses count separately from schedules, so users should link matching records when available.
+
+### Next
+
+Review this phase with the owner before starting loans, as requested in the master brief. Remaining work includes loan calculations and prepayment simulation, shopping and bill review, dashboard and assistant improvements, and the outstanding integration checks described below. Multiple-account and SMS behavior and uncertain transaction matching still need verification.
+
+---
+
+## Previous handoff
+
 Updated 2026-12-28 after a read-only continuation pass. No product code was changed in that pass. Owner asked to publish this handoff before the session limit so the next agent can continue without rediscovering the repo.
 
 ## Start here

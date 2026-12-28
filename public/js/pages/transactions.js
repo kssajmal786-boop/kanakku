@@ -11,10 +11,13 @@ import {
   deleteTransaction,
 } from '../services/transactionsAdapter.js';
 import { formatCurrency, getCurrencySymbol } from '../services/currency.js';
+import { filterTransactionView } from '../services/transactionFilters.js';
 
 // ── State ──────────────────────────────────────────────────
 let _filters  = { type: 'all', paymentMethod: 'all', category: 'all', source: 'all', query: '' };
 let _container = null;
+let _dateRange = { dateFrom: '', dateTo: '' };
+let _loadVersion = 0;
 
 // ── Categories keyed by type ───────────────────────────────
 const EXPENSE_CATS = ['food','transport','shopping','health','bills','education','entertainment','personal','grocery','other'];
@@ -41,15 +44,15 @@ export async function renderTransactions(container) {
     <div class="section animate-fade-in-up" style="margin-bottom:var(--space-3);">
       <div class="search-bar" id="txn-search-bar">
         ${iconSearch()}
-        <input type="search" id="txn-search" placeholder="${t('app.search')}" aria-label="Search transactions" autocomplete="off"/>
+        <input type="search" id="txn-search" placeholder="${t('app.search')}" aria-label="Search transactions" autocomplete="off" value="${escapeHtml(_filters.query)}"/>
       </div>
     </div>
 
     <!-- Filter Chips -->
     <div class="scroll-row section animate-fade-in-up delay-1" style="padding-bottom:var(--space-2);margin-bottom:var(--space-2);" id="filter-row">
-      ${['all','income','expense','upi','card','cash','atm','transfer','netBanking'].map(f => `
+      ${['all','income','expense','refund','upi','card','cash','atm','transfer','netBanking'].map(f => `
         <button class="chip ${(_filters.type === f || _filters.paymentMethod === f || (f==='all' && _filters.type==='all' && _filters.paymentMethod==='all')) ? 'active' : ''}" data-filter="${f}">
-          ${t(`transactions.filter${capitalize(f)}`)}
+          ${f === 'refund' ? 'Refund' : t(`transactions.filter${capitalize(f)}`)}
         </button>
       `).join('')}
     </div>
@@ -66,6 +69,18 @@ export async function renderTransactions(container) {
           ${s.label}
         </button>
       `).join('')}
+    </div>
+
+    <div class="section grid-2" style="gap:var(--space-3);margin-bottom:var(--space-3);">
+      <label class="form-group">
+        <span class="form-label">From date</span>
+        <input id="txn-date-from" class="form-input" type="date" value="${escapeHtml(_dateRange.dateFrom)}" />
+      </label>
+      <label class="form-group">
+        <span class="form-label">To date</span>
+        <input id="txn-date-to" class="form-input" type="date" value="${escapeHtml(_dateRange.dateTo)}" />
+      </label>
+      <button type="button" id="txn-clear-dates" class="btn btn-secondary">Clear dates</button>
     </div>
 
     <!-- Header row with live counter and Add button -->
@@ -93,7 +108,11 @@ export async function renderTransactions(container) {
 // ── Load & Render List ─────────────────────────────────────
 
 async function loadTransactions() {
-  const list = await getTransactions(_filters);
+  const version = ++_loadVersion;
+  const requestedFilters = { ..._filters, type: _filters.type === 'refund' ? 'all' : _filters.type };
+  const all = await getTransactions(requestedFilters);
+  if (version !== _loadVersion) return;
+  const list = filterTransactionView(all, { ..._dateRange, type: _filters.type });
   const badge = _container?.querySelector('#txn-count-badge');
   if (badge) badge.textContent = `${list.length} txns`;
   renderTxnList(list);
@@ -175,7 +194,7 @@ function setupHandlers() {
     _filters.type          = 'all';
     _filters.paymentMethod = 'all';
 
-    if (f === 'income' || f === 'expense') _filters.type = f;
+    if (f === 'income' || f === 'expense' || f === 'refund') _filters.type = f;
     else if (f !== 'all') _filters.paymentMethod = f;
 
     _container.querySelectorAll('#filter-row .chip').forEach(c => c.classList.remove('active'));
@@ -190,6 +209,24 @@ function setupHandlers() {
     _filters.source = chip.dataset.sourceFilter || 'all';
     _container.querySelectorAll('#source-filter-row .chip').forEach(c => c.classList.remove('active'));
     chip.classList.add('active');
+    await loadTransactions();
+  });
+
+  for (const [selector, key] of [['#txn-date-from', 'dateFrom'], ['#txn-date-to', 'dateTo']]) {
+    _container?.querySelector(selector)?.addEventListener('change', async e => {
+      _dateRange[key] = e.target.value;
+      if (_dateRange.dateFrom && _dateRange.dateTo && _dateRange.dateFrom > _dateRange.dateTo) {
+        const other = key === 'dateFrom' ? 'dateTo' : 'dateFrom';
+        _dateRange[other] = _dateRange[key];
+        _container.querySelector(other === 'dateFrom' ? '#txn-date-from' : '#txn-date-to').value = _dateRange[other];
+      }
+      await loadTransactions();
+    });
+  }
+  _container?.querySelector('#txn-clear-dates')?.addEventListener('click', async () => {
+    _dateRange = { dateFrom: '', dateTo: '' };
+    _container.querySelector('#txn-date-from').value = '';
+    _container.querySelector('#txn-date-to').value = '';
     await loadTransactions();
   });
 
