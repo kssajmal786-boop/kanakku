@@ -57,7 +57,8 @@ export async function renderDashboard(container) {
       <div class="console-panel-header"><h2 class="console-panel-title">${escape(title)}</h2>${action}</div>${body}</section>`;
     const empty = text => `<p class="text-sm text-muted">${escape(text)}</p>`;
     const subscriptions = d.subscriptions.slice(0, 4).map(p => row(p.title, money(p.amount),
-      p.nextDate ? l.next + ' · ' + p.nextDate : l.noDate)).join('') +
+      [p.lastCharge ? l.lastCharge + ' · ' + p.lastCharge.date : '',
+        p.nextDate ? l.next + ' · ' + p.nextDate : l.noDate].filter(Boolean).join(' · '))).join('') +
       d.subscriptionCharges.slice(0, Math.max(0, 4 - d.subscriptions.length)).map(p =>
         row(p.title, money(p.amount), l.lastCharge + ' · ' + p.date)).join('');
     const loans = d.loans.slice(0, 4).map(p => row(p.lender, money(p.outstanding),

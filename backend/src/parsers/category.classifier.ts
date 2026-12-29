@@ -16,6 +16,16 @@ interface CategoryRule {
   category: TransactionCategory;
 }
 
+// Recognize subscription charges before broad entertainment and shopping rules.
+const SUBSCRIPTION_SERVICE = /\b(netflix|spotify|disney\s*\+|hotstar|jiohotstar|sonyliv|zee5|youtube\s+premium|apple\s+music|google\s+one|icloud\+|microsoft\s+365|adobe\s+creative\s+cloud|amazon\s+prime\s+video)(?=\W|$)/i;
+const SUBSCRIPTION_WORDS = /\b(subscription|membership|recurring\s+(?:payment|charge|debit)|(?:monthly|annual|yearly)\s+(?:subscription|membership|renewal)|subscription\s+renewal)\b/i;
+const REFUND_WORDS = /\b(refund(?:ed)?|reversal|reversed|cashback)\b/i;
+
+export function isSubscriptionCharge(text: string): boolean {
+  return !REFUND_WORDS.test(text) && !/\b(gift\s*card|voucher)\b/i.test(text)
+    && (SUBSCRIPTION_WORDS.test(text) || SUBSCRIPTION_SERVICE.test(text));
+}
+
 const CATEGORY_RULES: CategoryRule[] = [
   {
     keywords: [/\b(zomato|swiggy|uber ?eats|food|restaurant|cafe|biryani|pizza|burger|dominos|kfc|mcdonalds|subway|hotel|dhaba|canteen|meals|snacks|tea|coffee|starbucks|barista)\b/i],
@@ -70,10 +80,6 @@ const CATEGORY_RULES: CategoryRule[] = [
     category: 'refund',
   },
   {
-    keywords: [/\b(subscription|membership|plan|renewal|annual fee|monthly fee)\b/i],
-    category: 'subscription',
-  },
-  {
     keywords: [/\b(neft|rtgs|imps|transfer|sent to|transferred)\b/i],
     category: 'bank_transfer',
   },
@@ -93,6 +99,8 @@ export function classifyCategory(params: {
 
   // Hard-coded overrides
   if (emailClass === 'atm_withdrawal') return 'atm_withdrawal';
+  const searchText = `${merchant ?? '' } ${description} ${body.substring(0, 500)}`.toLowerCase();
+  if (type === 'expense' && isSubscriptionCharge(searchText)) return 'subscription';
   if (emailClass === 'bank_transfer' || emailClass === 'neft_credit' || emailClass === 'neft_debit' ||
       emailClass === 'rtgs_credit' || emailClass === 'rtgs_debit') return 'bank_transfer';
   if (emailClass === 'imps_credit' || emailClass === 'imps_debit') return 'bank_transfer';
@@ -102,8 +110,6 @@ export function classifyCategory(params: {
   if (type === 'income' && emailClass === 'bank_credit') {
     // Could be salary
   }
-
-  const searchText = `${merchant ?? ''} ${description} ${body.substring(0, 500)}`.toLowerCase();
 
   for (const rule of CATEGORY_RULES) {
     for (const keyword of rule.keywords) {

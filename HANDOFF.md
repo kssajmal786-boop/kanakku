@@ -1,5 +1,16 @@
 # Smart Finance handoff
 
+## Automatic subscription deductions
+
+- Gmail and SMS transaction parsing recognizes subscription services and explicit membership or recurring charges before broad spending categories.
+- Imported subscription expenses reduce the recorded balance through the existing ledger. Existing imported charges are categorized on dashboard load.
+- A uniquely matching scheduled subscription is marked paid and linked to the imported expense. Matching requires the same currency, amount, service and a date within five days in the same month. Ambiguous matches remain unlinked.
+- The dashboard shows the last linked charge and next due date. Refunds, credits, transfers and uncertain imports are not automatically linked as subscription expenses.
+- This accounting runs after the existing Gmail or SMS sync. It does not initiate bank payments or guarantee background retrieval when the app is closed.
+- The build, 42 frontend tests and 37 tests across four backend parser suites passed using synthetic data. Live Gmail and Android SMS sync remain unverified.
+
+---
+
 ## Simplified dashboard
 
 - The dashboard now prioritizes spending today, salary received this month and the recorded monthly balance. The daily limit appears below these cards, followed by subscriptions, loans and the shopping calculator.

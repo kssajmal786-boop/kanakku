@@ -2,6 +2,7 @@ import { calculateBudget, localDay, monthBounds, paymentOccurrences, validDay } 
 import { calculateLoan } from './loanEngine.js';
 import { getBudgetData } from './budgetStore.js';
 import { getLoans } from './loanStore.js';
+import { reconcileImportedSubscriptions } from './subscriptionImports.js';
 
 function shiftDay(day, offset) {
   const date = new Date(day + 'T00:00:00Z');
@@ -64,7 +65,11 @@ export function buildFinancialOverview({ today = localDay(), currency = 'INR', p
   const subscriptions = payments.filter(p => (p.currency || 'INR') === currency && p.category === 'subscription'
     && p.active !== false && !p.archivedAt).map(p => {
     const next = paymentOccurrences([p], today, shiftDay(today, 366)).find(o => !o.isPaid);
-    return { id: p.id, title: p.title, amount: p.amount, frequency: p.frequency, nextDate: next?.date ?? null };
+    const linked = new Set(Object.values(p.paid || {}).map(entry => entry.transactionId).filter(Boolean));
+    const last = ledger.filter(t => t.type === 'expense' && linked.has(t.id) && t.date <= today)
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+    return { id: p.id, title: p.title, amount: p.amount, frequency: p.frequency, nextDate: next?.date ?? null,
+      lastCharge: last ? { date: last.date, amount: last.amount } : null };
   });
   const normalizeName = value => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
   const scheduledNames = new Set(subscriptions.map(p => normalizeName(p.title)));
@@ -100,6 +105,7 @@ export function buildFinancialOverview({ today = localDay(), currency = 'INR', p
 }
 
 export async function getFinancialOverview(currency = 'INR', today = localDay()) {
+  await reconcileImportedSubscriptions();
   const [data, loans] = await Promise.all([getBudgetData(today.slice(0, 7), currency), getLoans(currency)]);
   return buildFinancialOverview({ ...data, loans, currency, today });
 }

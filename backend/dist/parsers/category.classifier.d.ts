@@ -9,6 +9,7 @@
  */
 import type { TransactionCategory } from '../types/transaction.types';
 import type { EmailClass } from './classifier';
+export declare function isSubscriptionCharge(text: string): boolean;
 /**
  * Classify a transaction into a category.
  */

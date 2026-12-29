@@ -1,4 +1,5 @@
 import { getDB } from './db.js';
+import { reconcileSubscriptionRows } from './subscriptionImports.js';
 
 const norm = value => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const ref = t => norm(t.reference);
@@ -42,7 +43,7 @@ export function mergeImport(existing, incoming) {
 
 export async function importForReview(incoming) {
   const db = getDB();
-  return db.transaction('rw', db.transactions, db.transactionReviews, async () => {
+  return db.transaction('rw', db.transactions, db.transactionReviews, db.upcomingPayments, async () => {
     const all = await db.transactions.toArray();
     const existing = all.filter(t => !t.deletedAt);
     const queued = await db.transactionReviews.toArray();
@@ -73,6 +74,7 @@ export async function importForReview(incoming) {
         added++;
       }
     }
+    await reconcileSubscriptionRows(db, existing, await db.upcomingPayments.toArray());
     return { added, skipped, merged, review };
   });
 }
@@ -86,18 +88,22 @@ export async function getTransactionReviews() {
 
 export async function resolveTransactionReview(id, choice) {
   const db = getDB();
-  return db.transaction('rw', db.transactions, db.transactionReviews, async () => {
+  return db.transaction('rw', db.transactions, db.transactionReviews, db.upcomingPayments, async () => {
     const row = await db.transactionReviews.get(id);
     if (!row) throw new Error('Review is no longer available');
+    let saved;
     if (choice === 'separate') {
-      await db.transactions.add({ ...row.incoming, needsReview: false,
-        metadata: { ...row.incoming.metadata, needsReview: false } });
+      saved = { ...row.incoming, needsReview: false,
+        metadata: { ...row.incoming.metadata, needsReview: false } };
+      await db.transactions.add(saved);
     } else {
       if (!row.candidateIds.includes(choice)) throw new Error('Choose a matching transaction');
       const target = await db.transactions.get(choice);
       if (!target || target.deletedAt || !compareImports(row.incoming, target)) throw new Error('Match has changed');
-      await db.transactions.put(mergeImport(target, row.incoming));
+      saved = mergeImport(target, row.incoming);
+      await db.transactions.put(saved);
     }
+    await reconcileSubscriptionRows(db, [saved], await db.upcomingPayments.toArray());
     await db.transactionReviews.delete(id);
   });
 }
