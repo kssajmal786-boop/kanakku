@@ -18,6 +18,7 @@ import {
   deleteTransaction  as storeDeleteTransaction,
 } from './transactionStore.js';
 import { ICONS, toRupees } from './dashboardService.js';
+import { getCurrentCurrency } from './currency.js';
 
 // ─── Read ────────────────────────────────────────────────────
 
@@ -94,6 +95,7 @@ export async function addTransaction(form) {
     id: generateId(),
     date: new Date(form.date).toISOString(),
     amount: Math.round(amountRupees * 100), // rupees -> paise
+    currency: form.currency || getCurrentCurrency().code,
     type: form.type === 'income' ? 'income' : 'expense',
     category: form.category || 'other',
     paymentMethod: form.paymentMethod || 'cash',

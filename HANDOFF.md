@@ -1,5 +1,16 @@
 # Smart Finance handoff
 
+## Simplified dashboard
+
+- The dashboard now prioritizes spending today, salary received this month and the recorded monthly balance. The daily limit appears below these cards, followed by subscriptions, loans and the shopping calculator.
+- Salary totals use income transactions categorized as salary. The monthly balance includes all recorded income and expenses. Other income is shown alongside salary when present.
+- The daily guide uses received income, recorded expenses, scheduled bills and planned savings. Paid bills linked to recorded expenses are counted once. Unlinked scheduled payments remain reserved, so link them in Budgets when possible.
+- Subscriptions show scheduled payments and recent charges categorized as subscriptions. Dashboard shortcuts open prefilled salary, expense and subscription forms without saving automatically.
+- Additional charts, recent activity and financial signals remain available under More financial details. The layout supports English and Tamil and adapts to narrow screens.
+- `npm run test:frontend` passed 40 tests and `npm run build` passed. Live device behavior and real account integrations still need separate verification.
+
+---
+
 ## Update 2026-12-28 — receipt verification
 
 - Improved receipt total extraction to prefer explicitly labelled final amounts and leave unclear totals blank for review. Both receipt entry and shopping review use the same logic.

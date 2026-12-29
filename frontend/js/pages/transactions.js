@@ -13,6 +13,7 @@ import {
 import { formatCurrency, getCurrencySymbol } from '../services/currency.js';
 import { filterTransactionView } from '../services/transactionFilters.js';
 import { getTransactionReviews, resolveTransactionReview } from '../services/transactionReview.js';
+import { localDay } from '../services/budgetEngine.js';
 
 // ── State ──────────────────────────────────────────────────
 let _filters  = { type: 'all', paymentMethod: 'all', category: 'all', source: 'all', query: '' };
@@ -21,14 +22,14 @@ let _dateRange = { dateFrom: '', dateTo: '' };
 let _loadVersion = 0;
 
 // ── Categories keyed by type ───────────────────────────────
-const EXPENSE_CATS = ['food','transport','shopping','health','bills','education','entertainment','personal','grocery','other'];
+const EXPENSE_CATS = ['food','transport','shopping','health','bills','subscription','education','entertainment','personal','grocery','other'];
 const INCOME_CATS  = ['salary','business','freelance','agriculture','investment','gift','other'];
 
 const CAT_ICONS = {
   food:'🍔', transport:'🚗', shopping:'🛍️', health:'💊', bills:'📱',
   education:'📚', entertainment:'🎬', personal:'💆', grocery:'🛒',
   salary:'💼', business:'🏢', freelance:'💻', agriculture:'🌾',
-  investment:'📈', gift:'🎁', transfer:'🔄', atm:'🏧', income:'💰', other:'💸',
+  investment:'📈', gift:'🎁', transfer:'🔄', atm:'🏧', income:'💰', subscription:'🔁', other:'💸',
 };
 
 const METHOD_ICONS = {
@@ -104,6 +105,14 @@ export async function renderTransactions(container) {
 
   await Promise.all([loadTransactions(), renderTransactionReviews(container)]);
   setupHandlers();
+  const [route, query] = (window.location.hash || '').split('?');
+  const params = new URLSearchParams(query || '');
+  const add = params.get('add');
+  if (route === '#/transactions' && ['salary', 'expense'].includes(add)) {
+    window.history.replaceState(null, '', '#/transactions');
+    const defaults = add === 'salary' ? { type: 'income', category: 'salary' } : { type: 'expense' };
+    showAddEditModal(null, { ...defaults, returnToDashboard: params.get('from') === 'dashboard' });
+  }
   import('../i18n.js').then(({ rerender }) => rerender());
 }
 
@@ -281,17 +290,18 @@ function setupHandlers() {
 
 // ── Add / Edit Modal ───────────────────────────────────────
 
-function showAddEditModal(existingTxn = null) {
+function showAddEditModal(existingTxn = null, defaults = {}) {
   const isEdit   = !!existingTxn;
-  const defType  = existingTxn?.type || 'expense';
+  const defType  = existingTxn?.type || defaults.type || 'expense';
   const defDate  = existingTxn
     ? new Date(existingTxn.date).toISOString().split('T')[0]
-    : new Date().toISOString().split('T')[0];
+    : localDay();
   const defTime  = existingTxn
     ? new Date(existingTxn.date).toTimeString().slice(0, 5)
     : new Date().toTimeString().slice(0, 5);
 
   const cats = defType === 'income' ? INCOME_CATS : EXPENSE_CATS;
+  const defCategory = existingTxn?.category || defaults.category || cats[0];
 
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
@@ -338,13 +348,13 @@ function showAddEditModal(existingTxn = null) {
             <label class="form-label" data-i18n="transactions.category"></label>
             <div class="category-grid" id="cat-grid">
               ${cats.map(c => `
-                <button type="button" class="cat-chip ${existingTxn?.category === c ? 'active' : ''}" data-cat="${c}">
+                <button type="button" class="cat-chip ${defCategory === c ? 'active' : ''}" data-cat="${c}">
                   <span>${CAT_ICONS[c] || '💸'}</span>
                   <span style="font-size:10px;">${t(`transactions.categories.${c}`)}</span>
                 </button>
               `).join('')}
             </div>
-            <input type="hidden" id="txn-category" value="${existingTxn?.category || cats[0]}" />
+            <input type="hidden" id="txn-category" value="${defCategory}" />
           </div>
 
           <!-- Payment Method -->
@@ -488,6 +498,7 @@ function showAddEditModal(existingTxn = null) {
       }
       close();
       await loadTransactions();
+      if (defaults.returnToDashboard) window.location.hash = '/dashboard';
     } catch (err) {
       errorEl.textContent = err.message || t('errors.generic');
       errorEl.classList.remove('hidden');

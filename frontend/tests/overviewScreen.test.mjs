@@ -29,11 +29,18 @@ test('dashboard displays local data and the transaction screen resolves an impor
   const root = document.getElementById('main-content');
   try {
     await db.transactions.put({ id: 'income', type: 'income', amount: 1000000, currency: 'INR',
-      date: today, merchant: 'Employer', source: 'manual' });
+      date: today, merchant: 'Employer', category: 'salary', source: 'manual' });
     await db.budgetPlans.put({ id: today.slice(0, 7) + ':INR', month: today.slice(0, 7),
       currency: 'INR', expectedIncome: 1000000, plannedSavings: 100000, categoryLimits: {} });
     await renderDashboard(root);
-    assert.match(root.textContent, /Financial overview/);
+    assert.match(root.textContent, /Dashboard/);
+    assert.match(root.textContent, /Spent today/);
+    assert.match(root.textContent, /Salary received this month/);
+    assert.match(root.textContent, /Remaining this month/);
+    assert.match(root.textContent, /Daily spending limit/);
+    assert.match(root.textContent, /Subscriptions/);
+    assert.match(root.textContent, /Loans/);
+    assert.equal(root.querySelector('a[href="#/shopping"]').textContent, 'Open calculator');
     assert.match(root.textContent, /10,000/);
     const expense = { id: 'expense', type: 'expense', amount: 5000, currency: 'INR',
       date: today, merchant: 'Shop', source: 'gmail' };

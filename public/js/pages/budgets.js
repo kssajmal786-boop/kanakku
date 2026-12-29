@@ -24,8 +24,12 @@ const input = (label, name, type, value, extra = '') =>
   `<label class="form-group"><span class="form-label">${escape(label)}</span><input class="form-input" name="${escape(name)}" type="${type}" value="${escape(value)}" ${extra}></label>`;
 
 export async function renderBudgets(container) {
+  const [route, query] = (window.location.hash || '').split('?');
+  const addingSubscription = route === '#/budgets' && new URLSearchParams(query || '').get('add') === 'subscription';
+  if (addingSubscription) window.history.replaceState(null, '', '#/budgets');
   const state = { month: localDay().slice(0, 7), currency: getCurrentCurrency().code,
-    editing: null, paying: null, notice: '', suggestions: [], planDraft: null };
+    editing: addingSubscription ? { category: 'subscription', frequency: 'monthly' } : null,
+    paying: null, notice: '', suggestions: [], planDraft: null };
   let version = 0;
   let data;
 
@@ -257,4 +261,8 @@ export async function renderBudgets(container) {
   };
   container.innerHTML = `<div class="spinner" aria-label="${escape(t('app.loading'))}"></div>`;
   await refresh();
+  if (addingSubscription) {
+    container.querySelector('[data-form="payment"]')?.scrollIntoView?.({ block: 'start' });
+    container.querySelector('[data-form="payment"] [name="title"]')?.focus();
+  }
 }

@@ -55,3 +55,56 @@ test('missing plans remain unknown and answers use actual data', () => {
   assert.match(answerFinancialQuestion('Can I afford to buy for $20?', f), /no exchange rate/);
   assert.match(answerFinancialQuestion('What is EMI?', f), /scheduled loan payment/);
 });
+
+test('dashboard uses received salary, today spending and reserved bills for the daily guide', () => {
+  const d = buildFinancialOverview({
+    today: '2026-03-10',
+    plan: { expectedIncome: 9000000, plannedSavings: 100000 },
+    transactions: [
+      transaction('salary', 'income', 3000000, '2026-03-01', { category: 'salary' }),
+      transaction('other', 'income', 100000, '2026-03-05', { category: 'gift' }),
+      transaction('today', 'expense', 50000, '2026-03-10'),
+      transaction('paid', 'expense', 20000, '2026-03-03'),
+      transaction('future', 'expense', 90000, '2026-03-11'),
+      transaction('foreign', 'expense', 10000, '2026-03-10', { currency: 'USD' })
+    ],
+    payments: [
+      { id: 'sub', title: 'Music', category: 'subscription', amount: 20000, currency: 'INR',
+        dueDate: '2026-03-03', frequency: 'monthly', paid: { '2026-03-03': { transactionId: 'paid' } } },
+      { id: 'rent', title: 'Rent', amount: 300000, currency: 'INR',
+        dueDate: '2026-03-12', frequency: 'monthly' }
+    ]
+  });
+  assert.equal(d.salaryReceived, 3000000);
+  assert.equal(d.todayExpenses, 50000);
+  assert.equal(d.netCashFlow, 3030000);
+  assert.equal(d.spendingGuide.reservedBills, 300000);
+  assert.equal(d.spendingGuide.dailyLimit, Math.floor((3030000 - 300000 - 100000 + 50000) / 22));
+  assert.equal(d.spendingGuide.leftToday, d.spendingGuide.dailyLimit - 50000);
+  assert.equal(d.subscriptions[0].nextDate, '2026-04-03');
+});
+
+test('daily guide waits for received income and ignores inactive subscriptions', () => {
+  const d = buildFinancialOverview({
+    today: '2026-03-10', plan: { expectedIncome: 100000, plannedSavings: 0 },
+    payments: [{ id: 'paused', title: 'Video', category: 'subscription', active: false,
+      amount: 1000, dueDate: '2026-03-12', frequency: 'monthly' }]
+  });
+  assert.equal(d.spendingGuide.dailyLimit, null);
+  assert.equal(d.spendingGuide.leftToday, null);
+  assert.deepEqual(d.subscriptions, []);
+});
+
+test('subscription charges show the latest recorded charge without duplicating schedules', () => {
+  const d = buildFinancialOverview({
+    today: '2026-03-10',
+    payments: [{ id: 'music', title: 'Music', category: 'subscription', amount: 1000,
+      dueDate: '2026-03-12', frequency: 'monthly' }],
+    transactions: [
+      transaction('music', 'expense', 1000, '2026-03-01', { category: 'subscription', merchant: 'Music' }),
+      transaction('old', 'expense', 2000, '2026-02-10', { category: 'subscription', merchant: 'Video' }),
+      transaction('new', 'expense', 2500, '2026-03-10', { category: 'subscription', merchant: 'Video' })
+    ]
+  });
+  assert.deepEqual(d.subscriptionCharges, [{ title: 'Video', amount: 2500, date: '2026-03-10' }]);
+});

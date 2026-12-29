@@ -5,79 +5,114 @@ import { getFinancialOverview } from '../services/financialOverview.js';
 import { getDashboardData } from '../services/dashboardService.js';
 
 const labels = {
-  en: { title: 'Financial overview', income: 'Income this month', expenses: 'Expenses this month',
-    cash: 'Net cash flow', savings: 'Planned savings', remaining: 'Remaining spending budget',
-    daily: 'Estimated daily limit', trend: 'Monthly spending trend', categories: 'Spending by category',
-    upcoming: 'Bills in the next 7 days', loans: 'Loan summary', outstanding: 'Outstanding principal',
-    budget: 'Budget status', recent: 'Recent transactions', empty: 'No records yet.',
-    unset: 'Set up your monthly plan', cashNote: 'Recorded income minus expenses. Savings account balances are not tracked.',
-    signals: 'Financial signals', all: 'View all', noScore: 'No signals yet.' },
-  ta: { title: 'நிதி கண்ணோட்டம்', income: 'இந்த மாத வருமானம்', expenses: 'இந்த மாத செலவு',
-    cash: 'நிகர பணப்புழக்கம்', savings: 'திட்டமிட்ட சேமிப்பு', remaining: 'மீதமுள்ள செலவு பட்ஜெட்',
-    daily: 'தினசரி செலவு மதிப்பீடு', trend: 'மாதாந்திர செலவு போக்கு', categories: 'பிரிவு வாரியான செலவு',
-    upcoming: 'அடுத்த 7 நாட்களின் கட்டணங்கள்', loans: 'கடன் சுருக்கம்', outstanding: 'மீதமுள்ள அசல்',
-    budget: 'பட்ஜெட் நிலை', recent: 'சமீபத்திய பரிவர்த்தனைகள்', empty: 'பதிவுகள் இல்லை.',
-    unset: 'மாதத் திட்டத்தை அமைக்கவும்', cashNote: 'பதிவு செய்த வருமானம் கழித்த செலவு. சேமிப்புக் கணக்கு இருப்பு கணக்கிடப்படவில்லை.',
-    signals: 'நிதி அறிகுறிகள்', all: 'அனைத்தையும் காண்க', noScore: 'அறிகுறிகள் இல்லை.' },
+  en: {
+    title: 'Dashboard', today: 'Spent today', salary: 'Salary received this month',
+    remaining: 'Remaining this month', otherIncome: 'Other income', balanceNote: 'All recorded income minus expenses.',
+    daily: 'Daily spending limit', left: 'Left to spend today', spent: 'Spent today',
+    guide: 'Estimate from received income, after scheduled bills and planned savings, spread over the days left this month.',
+    noIncome: 'Record income to calculate your daily limit.', addIncome: 'Add salary', addExpense: 'Add expense',
+    subscriptions: 'Subscriptions', noSubscriptions: 'No subscriptions scheduled yet.',
+    addSubscription: 'Add subscription', lastCharge: 'Last charge', manage: 'Manage', loans: 'Loans', noLoans: 'No loans added yet.',
+    addLoan: 'View loans', outstanding: 'Outstanding', next: 'Next due', noDate: 'No upcoming date',
+    shopping: 'Shopping calculator', shoppingNote: 'Track items and review a bill before saving.',
+    open: 'Open calculator', details: 'More financial details', trend: 'Monthly spending trend',
+    categories: 'Spending by category', recent: 'Recent transactions', budgets: 'Open budgets',
+    all: 'View all', empty: 'No records yet.', signals: 'Financial signals',
+    reserve: 'Scheduled bills and savings are reserved for the daily estimate. Link paid bills to transactions in Budgets to avoid counting them twice.'
+  },
+  ta: {
+    title: 'முகப்புப் பலகை', today: 'இன்றைய செலவு', salary: 'இந்த மாதம் பெற்ற சம்பளம்',
+    remaining: 'இந்த மாதம் மீதம்', otherIncome: 'பிற வருமானம்', balanceNote: 'பதிவு செய்த வருமானம் கழித்து செலவுகள்.',
+    daily: 'தினசரி செலவு வரம்பு', left: 'இன்று செலவிட மீதம்', spent: 'இன்றைய செலவு',
+    guide: 'பெற்ற வருமானத்திலிருந்து திட்டமிட்ட கட்டணங்கள் மற்றும் சேமிப்பைக் கழித்து மீதமுள்ள நாட்களுக்கான மதிப்பீடு.',
+    noIncome: 'தினசரி வரம்பைக் கணக்கிட வருமானத்தைப் பதிவு செய்யவும்.', addIncome: 'சம்பளம் சேர்', addExpense: 'செலவு சேர்',
+    subscriptions: 'சந்தாக்கள்', noSubscriptions: 'சந்தா அட்டவணைகள் இல்லை.',
+    addSubscription: 'சந்தா சேர்', lastCharge: 'கடைசி கட்டணம்', manage: 'நிர்வகி', loans: 'கடன்கள்', noLoans: 'கடன்கள் சேர்க்கப்படவில்லை.',
+    addLoan: 'கடன்களைக் காண்க', outstanding: 'மீதமுள்ள தொகை', next: 'அடுத்த தேதி', noDate: 'அடுத்த தேதி இல்லை',
+    shopping: 'ஷாப்பிங் கணக்கீடு', shoppingNote: 'பொருட்களைக் கணக்கிட்டு ரசீதைச் சரிபார்க்கவும்.',
+    open: 'கணக்கீட்டைத் திற', details: 'மேலும் நிதி விவரங்கள்', trend: 'மாதாந்திர செலவு',
+    categories: 'பிரிவு வாரியான செலவு', recent: 'சமீபத்திய பரிவர்த்தனைகள்', budgets: 'பட்ஜெட்டைத் திற',
+    all: 'அனைத்தையும் காண்க', empty: 'பதிவுகள் இல்லை.', signals: 'நிதி அறிகுறிகள்',
+    reserve: 'தினசரி மதிப்பீட்டில் திட்டமிட்ட கட்டணங்களும் சேமிப்பும் ஒதுக்கப்படுகின்றன. செலுத்திய கட்டணங்களைப் பட்ஜெட்டில் இணைக்கவும்.'
+  }
 };
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const money = n => formatCurrency(n / 100);
+const link = (path, text, primary = false) =>
+  `<a class="${primary ? 'btn btn-primary' : 'section-link'}" href="#/${escape(path)}">${escape(text)}</a>`;
 
 export async function renderDashboard(container) {
   container.innerHTML = '<div class="section skeleton" style="height:180px"></div>';
   try {
-    const [d, legacy] = await Promise.all([
-      getFinancialOverview(getCurrentCurrency().code), getDashboardData().catch(() => null)
-    ]);
+    const d = await getFinancialOverview(getCurrentCurrency().code);
     const l = labels[getLang()] || labels.en;
-    const card = (title, value, note = '') => `<div class="console-stat-card">
-      <div class="console-eyebrow">${escape(title)}</div><div class="console-stat-value currency">${escape(value)}</div>
-      ${note ? `<p class="text-xs text-muted">${escape(note)}</p>` : ''}</div>`;
-    const panel = (title, body, link = '') => `<section class="console-panel overview-panel">
-      <div class="console-panel-header"><span class="console-panel-title">${escape(title)}</span>${link}</div>
-      ${body || `<p class="text-sm text-muted">${escape(l.empty)}</p>`}</section>`;
-    const link = (path, text) => `<a class="section-link" href="#/${path}">${escape(text)}</a>`;
-    const row = (name, value) => `<div class="overview-row"><span>${escape(name)}</span><strong>${escape(value)}</strong></div>`;
-    const maxTrend = Math.max(1, ...d.trend.map(m => m.expenses));
-    const trend = d.trend.map(m => `<div class="overview-bar-row"><span>${escape(m.month)}</span>
-      <div class="overview-track"><div style="width:${100 * m.expenses / maxTrend}%"></div></div>
-      <strong>${escape(money(m.expenses))}</strong></div>`).join('');
+    const guide = d.spendingGuide;
+    const card = (title, value, note = '', featured = false) => `<div class="money-card ${featured ? 'money-card-featured' : ''}">
+      <span class="money-card-label">${escape(title)}</span><strong class="money-card-value">${escape(value)}</strong>
+      ${note ? `<span class="money-card-note">${escape(note)}</span>` : ''}</div>`;
+    const row = (name, value, note = '') => `<div class="simple-money-row"><div><strong>${escape(name)}</strong>
+      ${note ? `<span>${escape(note)}</span>` : ''}</div><strong>${escape(value)}</strong></div>`;
+    const panel = (title, body, action = '') => `<section class="console-panel simple-money-panel">
+      <div class="console-panel-header"><h2 class="console-panel-title">${escape(title)}</h2>${action}</div>${body}</section>`;
+    const empty = text => `<p class="text-sm text-muted">${escape(text)}</p>`;
+    const subscriptions = d.subscriptions.slice(0, 4).map(p => row(p.title, money(p.amount),
+      p.nextDate ? l.next + ' · ' + p.nextDate : l.noDate)).join('') +
+      d.subscriptionCharges.slice(0, Math.max(0, 4 - d.subscriptions.length)).map(p =>
+        row(p.title, money(p.amount), l.lastCharge + ' · ' + p.date)).join('');
+    const loans = d.loans.slice(0, 4).map(p => row(p.lender, money(p.outstanding),
+      [l.outstanding, p.nextDate ? l.next + ' · ' + p.nextDate : ''].filter(Boolean).join(' · '))).join('');
+    const trend = d.trend.map(m => row(m.month, money(m.expenses))).join('');
     const categories = d.categories.slice(0, 6).map(c => {
-      const label = t('transactions.categories.' + c.name);
-      return row(label.startsWith('transactions.') ? c.name : label, money(c.amount)) +
-        `<div class="overview-track"><div style="width:${d.expenses ? 100 * c.amount / d.expenses : 0}%"></div></div>`;
+      const name = t('transactions.categories.' + c.name);
+      return row(name.startsWith('transactions.') ? c.name : name, money(c.amount));
     }).join('');
-    const upcoming = d.upcoming.map(p => row(p.title + ' · ' + p.date, money(p.amount))).join('');
-    const loans = d.loans.map(p => row(p.lender, money(p.outstanding))).join('');
-    const budget = (d.remaining === null ? `<p class="text-sm text-muted">${escape(l.unset)}</p>` :
-      row(l.remaining, money(d.remaining)) + row(l.daily, money(d.daily ?? 0))) +
-      d.limits.map(b => row(b.category + ' · ' + Math.round(b.ratio * 100) + '%', money(b.spent) + ' / ' + money(b.limit))).join('');
-    const recent = d.recent.map(p => row((p.merchant || p.description || t('nav.transactions')) + ' · ' +
-      String(p.date).slice(0, 10), (p.type === 'income' ? '+' : p.type === 'expense' ? '−' : '') + money(p.amount))).join('');
-    const signals = (legacy ? row(t('dashboard.financialScore'), legacy.financialScore + ' / 100') : '') +
-      (legacy?.healthFactors || []).map(f => row(f.label, f.detail)).join('');
-    container.innerHTML = `
-      <div class="section"><p class="text-sm text-muted">${escape(getState('user')?.name || '')} · ${escape(d.month)}</p>
-        <h1 class="text-xl font-bold">${escape(l.title)}</h1></div>
-      <div class="section console-stat-grid">
-        ${card(l.income, money(d.income))}${card(l.expenses, money(d.expenses))}
-        ${card(l.cash, money(d.netCashFlow), l.cashNote)}
-        ${card(l.savings, d.plannedSavings === null ? '—' : money(d.plannedSavings))}
+    const recent = d.recent.map(p => row(p.merchant || p.description || t('nav.transactions'),
+      (p.type === 'income' ? '+' : p.type === 'expense' ? '−' : '') + money(p.amount),
+      String(p.date).slice(0, 10))).join('');
+    const progress = guide.dailyLimit ? Math.min(100, 100 * d.todayExpenses / guide.dailyLimit) : d.todayExpenses ? 100 : 0;
+    const monthName = new Date(d.month + '-01T12:00:00').toLocaleDateString(getLang() === 'ta' ? 'ta-IN' : 'en-IN',
+      { month: 'long', year: 'numeric' });
+    container.innerHTML = `<div class="simple-dashboard">
+      <header class="simple-dashboard-header"><div><p class="text-sm text-muted">${escape(getState('user')?.name || '')} · ${escape(monthName)}</p>
+        <h1 class="text-xl font-bold">${escape(l.title)}</h1></div>${link('transactions?add=expense&from=dashboard', l.addExpense, true)}</header>
+      <section class="money-cards" aria-label="${escape(l.title)}">
+        ${card(l.today, money(d.todayExpenses), '', true)}
+        ${card(l.salary, money(d.salaryReceived), d.income > d.salaryReceived ? l.otherIncome + ' · ' + money(d.income - d.salaryReceived) : '')}
+        ${card(l.remaining, money(d.netCashFlow), l.balanceNote)}
+      </section>
+      ${d.salaryReceived === 0 ? `<div class="dashboard-salary-action">${link('transactions?add=salary&from=dashboard', l.addIncome)}</div>` : ''}
+      ${panel(l.daily, guide.dailyLimit === null ? empty(l.noIncome) : `
+        <div class="daily-limit-amount">${escape(money(guide.dailyLimit))}</div>
+        <progress class="daily-limit-progress" max="100" value="${progress}" aria-label="${escape(l.spent)}"></progress>
+        ${row(l.spent, money(d.todayExpenses))}${row(l.left, money(guide.leftToday))}
+        <p class="money-help">${escape(l.guide)}</p>`, link('budgets', l.budgets))}
+      <div class="simple-dashboard-columns">
+        ${panel(l.subscriptions, subscriptions || empty(l.noSubscriptions),
+          link(d.subscriptions.length ? 'budgets' : 'budgets?add=subscription', d.subscriptions.length ? l.manage : l.addSubscription))}
+        ${panel(l.loans, loans || empty(l.noLoans), link('loans', d.loans.length ? l.manage : l.addLoan))}
       </div>
-      <div class="section overview-grid">
-        ${panel(l.budget, budget, link('budgets', t('nav.budgets')))}
-        ${panel(l.upcoming, upcoming, link('budgets', l.all))}
-        ${panel(l.trend, trend)}
-        ${panel(l.categories, categories)}
-        ${panel(l.loans, (d.loans.length ? row(l.outstanding, money(d.loanOutstanding)) : '') + loans, link('loans', t('nav.loans')))}
-        ${panel(l.recent, recent, link('transactions', l.all))}
-      </div>
-      <details class="section console-panel"><summary>${escape(l.signals)}</summary>
-        ${signals || `<p class="text-sm text-muted">${escape(l.noScore)}</p>`}</details>
-      <div class="section">${link('shopping', t('nav.shopping'))}</div>`;
+      <details class="console-panel simple-money-panel" id="dashboard-details"><summary>${escape(l.details)}</summary>
+        <div class="simple-detail-grid">${panel(l.trend, trend)}${panel(l.categories, categories || empty(l.empty))}
+        ${panel(l.recent, recent || empty(l.empty), link('transactions', l.all))}
+        ${panel(l.budgets, empty(l.reserve), link('budgets', l.manage))}
+        <section class="console-panel simple-money-panel" id="dashboard-signals"><h2 class="console-panel-title">${escape(l.signals)}</h2></section>
+        </div></details>
+      ${panel(l.shopping, `<p class="money-help">${escape(l.shoppingNote)}</p>`, link('shopping', l.open, true))}
+    </div>`;
+    const details = container.querySelector('#dashboard-details');
+    let signalsLoaded = false;
+    details?.addEventListener('toggle', async () => {
+      if (!details.open || signalsLoaded) return;
+      signalsLoaded = true;
+      const target = details.querySelector('#dashboard-signals');
+      const data = await getDashboardData().catch(() => null);
+      target.innerHTML += data
+        ? row(l.signals, data.financialScore + ' / 100') + (data.healthFactors || []).map(f => row(f.label, f.detail)).join('')
+        : empty(l.empty);
+    });
   } catch {
-    container.innerHTML = '<div class="empty-state"><p>Could not load the financial overview.</p><button class="btn btn-secondary" id="overview-retry">Retry</button></div>';
+    container.innerHTML = '<div class="empty-state"><p>Could not load the dashboard.</p><button class="btn btn-secondary" id="overview-retry">Retry</button></div>';
     container.querySelector('#overview-retry')?.addEventListener('click', () => renderDashboard(container));
   }
 }
