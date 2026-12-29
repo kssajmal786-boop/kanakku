@@ -28,6 +28,7 @@ import {
   disconnectGmail,
 } from '../services/gmailConnection.service';
 import { parseEmailBatch } from '../parsers/email.parser';
+import { isBankTransactionEmail } from '../parsers/bankTransactionEmail';
 import { extractBatchWithGemini } from '../services/geminiExtractor.service';
 import { deduplicateBatch } from '../services/deduplication.service';
 import { validateBatch } from '../services/normalizer.service';
@@ -156,7 +157,7 @@ router.post(
       });
 
       // ── 3. Parse Gmail messages to ParsedEmail objects ───────────────────
-      const parsedEmails = messages.map((msg) => {
+      const structuredEmails = messages.map((msg) => {
         try {
           return parseGmailMessage(msg);
         } catch (err) {
@@ -167,12 +168,14 @@ router.post(
           return null;
         }
       }).filter((e): e is NonNullable<typeof e> => e !== null);
+      const parsedEmails = structuredEmails.filter(isBankTransactionEmail);
 
       logger.info('Gmail sync: parsed email structures', {
         userId: user.userId,
         total: messages.length,
         parsedOk: parsedEmails.length,
-        structureFailures: messages.length - parsedEmails.length,
+        structureFailures: messages.length - structuredEmails.length,
+        nonBankOrNonTransactionSkipped: structuredEmails.length - parsedEmails.length,
       });
 
       // ── 4. Extract transactions (Gemini first, regex fallback) ──────────

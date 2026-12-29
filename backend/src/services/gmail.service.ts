@@ -30,6 +30,7 @@ import {
   isQuotaError,
 } from './gmailFetcher.service';
 import { parseEmailBatch } from '../parsers/email.parser';
+import { BANK_EMAIL_DOMAINS, emailAddressFromHeader, isBankEmailAddress, isBankTransactionEmail } from '../parsers/bankTransactionEmail';
 import { extractBatchWithGemini } from './geminiExtractor.service';
 import { deduplicateBatch } from './deduplication.service';
 import { validateBatch } from './normalizer.service';
@@ -82,7 +83,14 @@ const FINANCIAL_EXCLUSIONS = [
   '"verification code"}',
 ].join(' ');
 
-export const FINANCIAL_SEARCH_QUERY = `(${FINANCIAL_SEARCH_KEYWORDS}) ${FINANCIAL_EXCLUSIONS}`;
+const BANK_SENDER_QUERY = `{${BANK_EMAIL_DOMAINS.map((domain) => `from:${domain}`).join(' ')}}`;
+export const FINANCIAL_SEARCH_QUERY = `${BANK_SENDER_QUERY} (${FINANCIAL_SEARCH_KEYWORDS}) ${FINANCIAL_EXCLUSIONS}`;
+
+function scoreBankCandidate(snippet: string, subject: string, from: string): number {
+  if (!isBankEmailAddress(from)) return -20;
+  const score = scoreCandidate(snippet, subject, from);
+  return score < 0 ? -20 : score;
+}
 
 // ─── Candidate Ranking & Pre-filtering ───────────────────────────────────────
 
@@ -421,7 +429,7 @@ export async function fetchFinancialEmails(
       const subject = getHeader('Subject');
       const from = getHeader('From');
       const snippet = resp.data.snippet || '';
-      const score = scoreCandidate(snippet, subject, from);
+      const score = scoreBankCandidate(snippet, subject, from);
 
       return { id, score, subject, snippet };
     },
@@ -576,8 +584,7 @@ export function parseGmailMessage(message: GmailMessage): ParsedEmail {
   const dateStr = getHeader('Date');
 
   // Extract sender email and domain
-  const emailMatch = from.match(/[\w.+-]+@[\w.-]+\.\w+/);
-  const senderEmail = emailMatch ? emailMatch[0].toLowerCase() : '';
+  const senderEmail = emailAddressFromHeader(from);
   const senderDomain = senderEmail.split('@')[1] ?? '';
 
   // Parse date
@@ -933,7 +940,7 @@ export async function searchGmailTransactionsByDate(
       });
       const headers = resp.data.payload?.headers || [];
       const getH = (name: string) => headers.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value || '';
-      const score = scoreCandidate(resp.data.snippet || '', getH('Subject'), getH('From'));
+      const score = scoreBankCandidate(resp.data.snippet || '', getH('Subject'), getH('From'));
       return { id, score };
     },
     {
@@ -997,14 +1004,15 @@ export async function searchGmailTransactionsByDate(
     };
   }
 
-  // 5. Parse MIME messages
-  const parsedEmails = fetchedMessages.map((m) => {
+  // 5. Parse MIME messages and keep only bank transaction alerts.
+  const structuredEmails = fetchedMessages.map((m) => {
     try {
       return parseGmailMessage(m);
     } catch {
       return null;
     }
   }).filter((e): e is NonNullable<typeof e> => e !== null);
+  const parsedEmails = structuredEmails.filter(isBankTransactionEmail);
 
   // 6. Extract transactions (Gemini with regex fallback)
   let extractedTransactions: CanonicalTransaction[] = [];
@@ -1036,7 +1044,7 @@ export async function searchGmailTransactionsByDate(
     extractedTransactions = parsed;
     parseFailures = failures.length;
   }
-  parseFailures += (fetchedMessages.length - parsedEmails.length);
+  parseFailures += (fetchedMessages.length - structuredEmails.length);
 
   // 7. Validate and deduplicate
   const { valid } = validateBatch(extractedTransactions);

@@ -19,6 +19,7 @@ const auth_service_1 = require("../services/auth.service");
 const gmail_service_1 = require("../services/gmail.service");
 const gmailConnection_service_1 = require("../services/gmailConnection.service");
 const email_parser_1 = require("../parsers/email.parser");
+const bankTransactionEmail_1 = require("../parsers/bankTransactionEmail");
 const geminiExtractor_service_1 = require("../services/geminiExtractor.service");
 const deduplication_service_1 = require("../services/deduplication.service");
 const normalizer_service_1 = require("../services/normalizer.service");
@@ -108,7 +109,7 @@ router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_mid
             isIncremental: !!historyId,
         });
         // ── 3. Parse Gmail messages to ParsedEmail objects ───────────────────
-        const parsedEmails = messages.map((msg) => {
+        const structuredEmails = messages.map((msg) => {
             try {
                 return (0, gmail_service_1.parseGmailMessage)(msg);
             }
@@ -120,11 +121,13 @@ router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_mid
                 return null;
             }
         }).filter((e) => e !== null);
+        const parsedEmails = structuredEmails.filter(bankTransactionEmail_1.isBankTransactionEmail);
         logger_1.logger.info('Gmail sync: parsed email structures', {
             userId: user.userId,
             total: messages.length,
             parsedOk: parsedEmails.length,
-            structureFailures: messages.length - parsedEmails.length,
+            structureFailures: messages.length - structuredEmails.length,
+            nonBankOrNonTransactionSkipped: structuredEmails.length - parsedEmails.length,
         });
         // ── 4. Extract transactions (Gemini first, regex fallback) ──────────
         let allParsed = [];

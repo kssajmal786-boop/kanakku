@@ -1,5 +1,14 @@
 # Smart Finance handoff
 
+## Bank-only Gmail transaction imports
+
+- Gmail transaction discovery now searches the existing list of bank domains. Payment apps and card networks are excluded unless the sender is a listed bank.
+- Normal sync and date-range search check the sender metadata and require a completed money movement, transaction context and a monetary amount before extraction. Statements, offers, reminders, pending payments and balance-only alerts are skipped.
+- This uses the email's From address for source classification. It cannot guarantee the message's origin or recognize banks outside the list. Existing imported transactions are unchanged and may still need manual review.
+- Synthetic tests cover bank alerts and non-bank messages. Live Gmail sync with the user's bank has not been verified. If legitimate alerts are missing, collect a redacted example to refine the supported formats.
+
+---
+
 ## Automatic subscription deductions
 
 - Gmail and SMS transaction parsing recognizes subscription services and explicit membership or recurring charges before broad spending categories.

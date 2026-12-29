@@ -66,6 +66,7 @@ const config_1 = require("../config");
 const db_1 = require("../db");
 const gmailFetcher_service_1 = require("./gmailFetcher.service");
 const email_parser_1 = require("../parsers/email.parser");
+const bankTransactionEmail_1 = require("../parsers/bankTransactionEmail");
 const geminiExtractor_service_1 = require("./geminiExtractor.service");
 const deduplication_service_1 = require("./deduplication.service");
 const normalizer_service_1 = require("./normalizer.service");
@@ -112,7 +113,14 @@ const FINANCIAL_EXCLUSIONS = [
     '"one time password"',
     '"verification code"}',
 ].join(' ');
-exports.FINANCIAL_SEARCH_QUERY = `(${FINANCIAL_SEARCH_KEYWORDS}) ${FINANCIAL_EXCLUSIONS}`;
+const BANK_SENDER_QUERY = `{${bankTransactionEmail_1.BANK_EMAIL_DOMAINS.map((domain) => `from:${domain}`).join(' ')}}`;
+exports.FINANCIAL_SEARCH_QUERY = `${BANK_SENDER_QUERY} (${FINANCIAL_SEARCH_KEYWORDS}) ${FINANCIAL_EXCLUSIONS}`;
+function scoreBankCandidate(snippet, subject, from) {
+    if (!(0, bankTransactionEmail_1.isBankEmailAddress)(from))
+        return -20;
+    const score = scoreCandidate(snippet, subject, from);
+    return score < 0 ? -20 : score;
+}
 // ─── Candidate Ranking & Pre-filtering ───────────────────────────────────────
 /**
  * Score a candidate email based on subject, snippet, and sender domain.
@@ -372,7 +380,7 @@ async function fetchFinancialEmails(auth, options = {}) {
         const subject = getHeader('Subject');
         const from = getHeader('From');
         const snippet = resp.data.snippet || '';
-        const score = scoreCandidate(snippet, subject, from);
+        const score = scoreBankCandidate(snippet, subject, from);
         return { id, score, subject, snippet };
     }, {
         concurrency: config_1.config.gmail.fetchConcurrency,
@@ -500,8 +508,7 @@ function parseGmailMessage(message) {
     const from = getHeader('From');
     const dateStr = getHeader('Date');
     // Extract sender email and domain
-    const emailMatch = from.match(/[\w.+-]+@[\w.-]+\.\w+/);
-    const senderEmail = emailMatch ? emailMatch[0].toLowerCase() : '';
+    const senderEmail = (0, bankTransactionEmail_1.emailAddressFromHeader)(from);
     const senderDomain = senderEmail.split('@')[1] ?? '';
     // Parse date
     const date = dateStr ? new Date(dateStr).toISOString() : new Date().toISOString();
@@ -730,7 +737,7 @@ async function searchGmailTransactionsByDate(auth, options) {
         });
         const headers = resp.data.payload?.headers || [];
         const getH = (name) => headers.find((h) => h.name?.toLowerCase() === name.toLowerCase())?.value || '';
-        const score = scoreCandidate(resp.data.snippet || '', getH('Subject'), getH('From'));
+        const score = scoreBankCandidate(resp.data.snippet || '', getH('Subject'), getH('From'));
         return { id, score };
     }, {
         concurrency: config_1.config.gmail.fetchConcurrency,
@@ -782,8 +789,8 @@ async function searchGmailTransactionsByDate(auth, options) {
             syncMessage: 'Google temporarily limited Gmail requests. Some emails are pending and can be processed during the next sync.',
         };
     }
-    // 5. Parse MIME messages
-    const parsedEmails = fetchedMessages.map((m) => {
+    // 5. Parse MIME messages and keep only bank transaction alerts.
+    const structuredEmails = fetchedMessages.map((m) => {
         try {
             return parseGmailMessage(m);
         }
@@ -791,6 +798,7 @@ async function searchGmailTransactionsByDate(auth, options) {
             return null;
         }
     }).filter((e) => e !== null);
+    const parsedEmails = structuredEmails.filter(bankTransactionEmail_1.isBankTransactionEmail);
     // 6. Extract transactions (Gemini with regex fallback)
     let extractedTransactions = [];
     let parseFailures = 0;
@@ -823,7 +831,7 @@ async function searchGmailTransactionsByDate(auth, options) {
         extractedTransactions = parsed;
         parseFailures = failures.length;
     }
-    parseFailures += (fetchedMessages.length - parsedEmails.length);
+    parseFailures += (fetchedMessages.length - structuredEmails.length);
     // 7. Validate and deduplicate
     const { valid } = (0, normalizer_service_1.validateBatch)(extractedTransactions);
     const { unique, duplicatesSkipped } = deferMatching
