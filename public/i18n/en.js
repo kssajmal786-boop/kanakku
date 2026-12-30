@@ -38,6 +38,8 @@ export default {
 
   // ===== Navigation =====
   nav: {
+    more: 'More',
+    scanReceipt: 'Scan receipt',
     dashboard:    'Dashboard',
     chat:         'Chat',
     transactions: 'Transactions',

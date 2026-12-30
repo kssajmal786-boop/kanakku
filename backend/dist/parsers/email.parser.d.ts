@@ -26,3 +26,4 @@ export declare function parseEmailBatch(emails: ParsedEmail[]): {
     parsed: CanonicalTransaction[];
     failures: ParseFailure[];
 };
+export declare function groundEmailTransactions(transactions: CanonicalTransaction[], emails: ParsedEmail[]): CanonicalTransaction[];

@@ -638,7 +638,7 @@ async function searchMessages(auth, query, maxResults = 10) {
  * rate-limited fetch, ranking, extraction, validation, and deduplication pipeline.
  */
 async function searchGmailTransactionsByDate(auth, options) {
-    const { userId, startDate, endDate, query: userQuery, fetchBudget = config_1.config.gmail.maxMessageFetches, existingTransactions = [], useGemini = true, deferMatching = false, } = options;
+    const { userId, startDate, endDate, query: userQuery, fetchBudget = config_1.config.gmail.maxMessageFetches, existingTransactions = [], useGemini = false, deferMatching = false, } = options;
     // Validate dates
     if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
         return {
@@ -833,7 +833,8 @@ async function searchGmailTransactionsByDate(auth, options) {
     }
     parseFailures += (fetchedMessages.length - structuredEmails.length);
     // 7. Validate and deduplicate
-    const { valid } = (0, normalizer_service_1.validateBatch)(extractedTransactions);
+    const { valid } = (0, normalizer_service_1.validateBatch)((0, email_parser_1.groundEmailTransactions)(extractedTransactions, parsedEmails));
+    needsReview = 0;
     const { unique, duplicatesSkipped } = deferMatching
         ? { unique: valid, duplicatesSkipped: 0 }
         : (0, deduplication_service_1.deduplicateBatch)(valid, existingTransactions);

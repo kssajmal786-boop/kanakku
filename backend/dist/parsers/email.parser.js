@@ -17,9 +17,10 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.parseEmail = parseEmail;
 exports.parseEmailBatch = parseEmailBatch;
+exports.groundEmailTransactions = groundEmailTransactions;
 const uuid_1 = require("uuid");
 const classifier_1 = require("./classifier");
-const amount_parser_1 = require("./amount.parser");
+const transactionFacts_1 = require("./transactionFacts");
 const date_parser_1 = require("./date.parser");
 const merchant_parser_1 = require("./merchant.parser");
 const category_classifier_1 = require("./category.classifier");
@@ -35,30 +36,6 @@ const TRANSACTION_ID_NAMESPACE = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
 function generateTransactionId(signals) {
     const seed = `${signals.gmailMessageId}:${signals.amount}:${signals.dateOnly}:${signals.paymentMethod}`;
     return (0, uuid_1.v5)(seed, TRANSACTION_ID_NAMESPACE);
-}
-// ─── Description Builder ──────────────────────────────────────────────────────
-function buildDescription(params) {
-    const { emailClass, merchant, subject, upiVpa } = params;
-    if (merchant) {
-        if (emailClass.includes('credit') || emailClass.includes('income')) {
-            return `Received from ${merchant}`;
-        }
-        if (emailClass === 'atm_withdrawal') {
-            return `ATM Cash Withdrawal`;
-        }
-        return `Payment to ${merchant}`;
-    }
-    if (upiVpa) {
-        if (emailClass.startsWith('upi_credit'))
-            return `UPI credit from ${upiVpa}`;
-        if (emailClass.startsWith('upi_debit'))
-            return `UPI payment to ${upiVpa}`;
-    }
-    // Fallback: clean up subject
-    return subject
-        .replace(/\s+/g, ' ')
-        .trim()
-        .substring(0, 100);
 }
 // ─── Main Parser ──────────────────────────────────────────────────────────────
 /**
@@ -83,8 +60,8 @@ function parseEmail(email) {
             };
         }
         // ── 2. Extract amount ────────────────────────────────────────────────────
-        const amountResult = (0, amount_parser_1.extractAmount)(body) ?? (0, amount_parser_1.extractAmount)(email.subject);
-        if (!amountResult) {
+        const amountResult = (0, transactionFacts_1.extractTransactionAmount)(body);
+        if (!amountResult || !(0, transactionFacts_1.hasDirectionEvidence)(body, classification.type)) {
             return {
                 success: false,
                 transaction: null,
@@ -96,20 +73,15 @@ function parseEmail(email) {
         // Prefer body date, fall back to Gmail message date
         const date = (0, date_parser_1.extractDate)(body) ?? (0, date_parser_1.extractDate)(email.subject) ?? email.date;
         // ── 4. Extract merchant / payee ──────────────────────────────────────────
-        const merchant = (0, merchant_parser_1.extractMerchant)(body, classification.emailClass);
+        const merchant = (0, transactionFacts_1.extractCounterparty)(body, classification.type);
         const upiVpa = (0, merchant_parser_1.extractUpiVpa)(body);
         // ── 5. Extract reference ─────────────────────────────────────────────────
-        const reference = (0, merchant_parser_1.extractReference)(body);
+        const reference = (0, transactionFacts_1.extractExplicitReference)(body);
         // ── 6. Extract account metadata ──────────────────────────────────────────
         const accountSuffix = (0, merchant_parser_1.extractAccountSuffix)(body);
         const availableBalance = (0, merchant_parser_1.extractAvailableBalance)(body);
         // ── 7. Build description ─────────────────────────────────────────────────
-        const description = buildDescription({
-            emailClass: classification.emailClass,
-            merchant,
-            subject: email.subject,
-            upiVpa,
-        });
+        const description = (0, transactionFacts_1.factualDescription)(classification.type, merchant, classification.paymentMethod);
         // ── 8. Classify category ─────────────────────────────────────────────────
         const category = (0, category_classifier_1.classifyCategory)({
             emailClass: classification.emailClass,
@@ -156,6 +128,7 @@ function parseEmail(email) {
             rawAmount: amountResult.rawAmount,
             tags: buildTags(classification.emailClass, classification.paymentMethod),
             metadata: {
+                sourceFactsVersion: 1,
                 gmailMessageId: email.messageId,
                 gmailThreadId: email.threadId,
                 senderEmail: email.senderEmail,
@@ -256,5 +229,17 @@ function parseEmailBatch(emails) {
         failed: failures.length,
     });
     return { parsed, failures };
+}
+// Even when optional model extraction is enabled, only persist facts that
+// the deterministic parser can recover from the original alert.
+function groundEmailTransactions(transactions, emails) {
+    const byId = new Map(emails.map(email => [email.messageId, email]));
+    return transactions.flatMap(transaction => {
+        const email = byId.get(transaction.metadata.gmailMessageId || '');
+        if (!email)
+            return [];
+        const result = parseEmail(email);
+        return result.success && result.transaction ? [result.transaction] : [];
+    });
 }
 //# sourceMappingURL=email.parser.js.map

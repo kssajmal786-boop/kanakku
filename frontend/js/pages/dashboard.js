@@ -3,6 +3,7 @@ import { getState } from '../store.js';
 import { getCurrentCurrency, formatCurrency } from '../services/currency.js';
 import { getFinancialOverview } from '../services/financialOverview.js';
 import { getDashboardData } from '../services/dashboardService.js';
+import { partyLabel } from '../services/transactionParty.js';
 
 const labels = {
   en: {
@@ -68,7 +69,8 @@ export async function renderDashboard(container) {
       const name = t('transactions.categories.' + c.name);
       return row(name.startsWith('transactions.') ? c.name : name, money(c.amount));
     }).join('');
-    const recent = d.recent.map(p => row(p.merchant || p.description || t('nav.transactions'),
+    const recent = d.recent.map(p => row(p.source === 'gmail' || p.source === 'sms' || p.sources?.some(s => s === 'gmail' || s === 'sms')
+      ? partyLabel(p) : p.merchant || p.description || t('nav.transactions'),
       (p.type === 'income' ? '+' : p.type === 'expense' ? '−' : '') + money(p.amount),
       String(p.date).slice(0, 10))).join('');
     const progress = guide.dailyLimit ? Math.min(100, 100 * d.todayExpenses / guide.dailyLimit) : d.todayExpenses ? 100 : 0;
@@ -78,9 +80,9 @@ export async function renderDashboard(container) {
       <header class="simple-dashboard-header"><div><p class="text-sm text-muted">${escape(getState('user')?.name || '')} · ${escape(monthName)}</p>
         <h1 class="text-xl font-bold">${escape(l.title)}</h1></div>${link('transactions?add=expense&from=dashboard', l.addExpense, true)}</header>
       <section class="money-cards" aria-label="${escape(l.title)}">
-        ${card(l.today, money(d.todayExpenses), '', true)}
+        ${card(l.remaining, money(d.netCashFlow), l.balanceNote, true)}
+        ${card(l.today, money(d.todayExpenses))}
         ${card(l.salary, money(d.salaryReceived), d.income > d.salaryReceived ? l.otherIncome + ' · ' + money(d.income - d.salaryReceived) : '')}
-        ${card(l.remaining, money(d.netCashFlow), l.balanceNote)}
       </section>
       ${d.salaryReceived === 0 ? `<div class="dashboard-salary-action">${link('transactions?add=salary&from=dashboard', l.addIncome)}</div>` : ''}
       ${panel(l.daily, guide.dailyLimit === null ? empty(l.noIncome) : `

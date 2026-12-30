@@ -27,7 +27,7 @@ import {
   getAuthenticatedClientForUser,
   disconnectGmail,
 } from '../services/gmailConnection.service';
-import { parseEmailBatch } from '../parsers/email.parser';
+import { parseEmailBatch, groundEmailTransactions } from '../parsers/email.parser';
 import { isBankTransactionEmail } from '../parsers/bankTransactionEmail';
 import { extractBatchWithGemini } from '../services/geminiExtractor.service';
 import { deduplicateBatch } from '../services/deduplication.service';
@@ -74,7 +74,7 @@ router.post(
       maxResults,
       historyId,
       existingTransactions = [],
-      useGemini = true,  // Default to Gemini; client can opt out
+      useGemini = false,
       deferMatching = false,
     } = req.body as {
       since?: string;
@@ -246,7 +246,8 @@ router.post(
       }
 
       // ── 5. Validate & normalise ──────────────────────────────────────────
-      const { valid: validTransactions, invalidCount } = validateBatch(allParsed);
+      const { valid: validTransactions, invalidCount } = validateBatch(groundEmailTransactions(allParsed, parsedEmails));
+      needsReviewCount = 0;
 
       // ── 6. Deduplicate against client-provided existing transactions ──────
       const { unique, duplicatesSkipped } = deferMatching === true
@@ -373,7 +374,7 @@ router.post(
       query,
       limit,
       existingTransactions = [],
-      useGemini = true,
+      useGemini = false,
       deferMatching = false,
     } = req.body as {
       startDate?: string;

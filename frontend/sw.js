@@ -1,10 +1,11 @@
-const CACHE_NAME = 'kanakku-v13';
+const CACHE_NAME = 'kanakku-v14';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
   '/css/design-system.css',
   '/css/components.css',
   '/css/layouts.css',
+  '/css/comfort.css',
   '/css/animations.css',
   '/js/app.js',
   '/js/router.js',

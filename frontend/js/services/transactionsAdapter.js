@@ -19,6 +19,8 @@ import {
 } from './transactionStore.js';
 import { ICONS, toRupees } from './dashboardService.js';
 import { getCurrentCurrency } from './currency.js';
+import { knownParty, partyLabel } from './transactionParty.js';
+import { getDB } from './db.js';
 
 // ─── Read ────────────────────────────────────────────────────
 
@@ -53,11 +55,14 @@ export async function getTransactions(filters = {}) {
 
 function toUIShape(t) {
   const sources = Array.isArray(t.sources) && t.sources.length > 0 ? t.sources : [t.source];
+  const imported = sources.some(s => s === 'gmail' || s === 'sms');
   return {
     id: t.id,
     category: t.category,
     icon: ICONS[t.category] || '💰',
-    merchant: t.merchant || t.description || 'Transaction',
+    merchant: imported ? partyLabel(t) : t.merchant || t.description || 'Transaction',
+    rawMerchant: knownParty(t),
+    counterpartyKnown: !!knownParty(t),
     date: t.date,
     amount: toRupees(t.amount),
     type: t.type,
@@ -135,6 +140,10 @@ export async function updateTransaction(id, form) {
   if (form.merchant !== undefined) {
     changes.merchant    = form.merchant;
     changes.description = form.merchant;
+    const existing = await getDB().transactions.get(id);
+    if (existing && form.merchant !== (knownParty(existing) || '')) {
+      changes.metadata = { ...existing.metadata, partyEdited: true };
+    }
   }
   if (form.note !== undefined) changes.note = form.note;
 

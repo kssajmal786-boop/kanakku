@@ -19,6 +19,7 @@ const ROUTES = {
 };
 
 let _handlers = {};
+let _handleChange = null;
 
 /**
  * Navigate to a route
@@ -60,6 +61,8 @@ export function initRouter() {
     if (handler) handler();
   };
 
+  if (_handleChange) window.removeEventListener('hashchange', _handleChange);
+  _handleChange = handle;
   window.addEventListener('hashchange', handle);
   handle(); // initial
 }

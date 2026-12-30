@@ -1,0 +1,72 @@
+/* Dashboard and navigation */
+.simple-dashboard { gap: clamp(1rem, 2.5vw, 1.6rem); }
+.simple-dashboard-header h1 { font-size: clamp(1.7rem, 3.5vw, 2.5rem); letter-spacing: -.035em; }
+.simple-dashboard-header p { margin-bottom: .2rem; }
+.money-cards { grid-template-columns: 1.35fr 1fr 1fr; }
+.money-card {
+  padding: clamp(1rem, 2.5vw, 1.5rem);
+  border-radius: 1.15rem;
+  gap: .65rem;
+  box-shadow: 0 3px 12px rgba(20, 53, 50, .04);
+}
+.money-card-featured {
+  background: linear-gradient(125deg, #095854, #16756a);
+  border-color: #12685f;
+}
+.money-card-featured .money-card-note { color: #e0f2ec; }
+.money-card-featured .money-card-value { font-size: clamp(1.8rem, 3.8vw, 2.8rem); }
+.money-card-label { font-weight: 600; }
+.simple-money-panel { border-radius: 1.15rem; padding: clamp(1rem, 2.5vw, 1.5rem); }
+.simple-money-panel .section-link { font-weight: 600; }
+.simple-money-row { min-height: 2.8rem; }
+.more-navigation {
+  width: min(92vw, 420px);
+  max-height: 85dvh;
+  margin: auto;
+  padding: 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 1.25rem;
+  color: var(--color-text-primary);
+  background: var(--color-bg-card);
+}
+.more-navigation::backdrop { background: rgba(15, 28, 30, .5); }
+.more-navigation-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: .8rem; }
+.more-navigation-header h2 { font-size: 1.25rem; font-weight: 700; }
+.more-navigation-list { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.more-navigation-item {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-height: 3.25rem;
+  padding: .75rem;
+  border: 1px solid var(--color-border);
+  border-radius: .8rem;
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  text-align: left;
+  font-weight: 600;
+}
+.more-navigation-item svg { flex-shrink: 0; color: var(--color-text-brand); }
+.transaction-options { margin-bottom: 1rem; }
+.transaction-options > summary {
+  cursor: pointer;
+  padding: .7rem .9rem;
+  border: 1px solid var(--color-border);
+  border-radius: .75rem;
+  font-weight: 600;
+}
+.transaction-options[open] > summary { margin-bottom: .8rem; }
+@media (max-width: 680px) {
+  .money-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .money-card-featured { grid-column: 1 / -1; min-height: 8rem; justify-content: center; }
+  .money-card:not(.money-card-featured) { padding: .9rem; }
+  .money-card:not(.money-card-featured) .money-card-value { font-size: clamp(1.15rem, 5vw, 1.6rem); }
+  .bottom-nav-inner .nav-item { flex: 1; }
+}
+@media (max-width: 360px) {
+  .money-cards { grid-template-columns: 1fr; }
+}
+button:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--color-brand-primary);
+  outline-offset: 3px;
+}

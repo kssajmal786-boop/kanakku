@@ -12,7 +12,7 @@ async function waitFor(check) {
   throw new Error('Timed out waiting for screen');
 }
 
-test('dashboard displays local data and the transaction screen resolves an import', async () => {
+test('dashboard displays local data and transactions do not prompt for uncertain imports', async () => {
   const dom = new JSDOM('<main id="main-content"></main>', { url: 'http://localhost/#/dashboard' });
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
@@ -20,7 +20,7 @@ test('dashboard displays local data and the transaction screen resolves an impor
   globalThis.CustomEvent = dom.window.CustomEvent;
   window.Dexie = Dexie;
   const { getDB } = await import('../js/services/db.js');
-  const { importForReview } = await import('../js/services/transactionReview.js');
+  const { importAutomatically } = await import('../js/services/transactionReview.js');
   const { localDay } = await import('../js/services/budgetEngine.js');
   const { renderDashboard } = await import('../js/pages/dashboard.js');
   const { renderTransactions } = await import('../js/pages/transactions.js');
@@ -45,12 +45,12 @@ test('dashboard displays local data and the transaction screen resolves an impor
     const expense = { id: 'expense', type: 'expense', amount: 5000, currency: 'INR',
       date: today, merchant: 'Shop', source: 'gmail' };
     await db.transactions.put(expense);
-    await importForReview([{ ...expense, id: 'sms', source: 'sms' }]);
+    const result = await importAutomatically([{ ...expense, id: 'sms', source: 'sms', metadata: { sourceFactsVersion: 1 } }]);
+    assert.equal(result.unresolved, 1);
     await renderTransactions(root);
-    assert.match(root.textContent, /Review imported transactions/);
-    root.querySelector('[data-choice="expense"]').click();
-    await waitFor(async () => (await db.transactionReviews.count()) === 0);
-    assert.deepEqual((await db.transactions.get('expense')).sources.sort(), ['gmail', 'sms']);
+    assert.doesNotMatch(root.textContent, /Review imported transactions/);
+    assert.equal(await db.transactionReviews.count(), 0);
+    assert.equal(await db.transactions.count(), 2);
   } finally {
     db.close();
     dom.window.close();

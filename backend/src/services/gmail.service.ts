@@ -29,7 +29,7 @@ import {
   executeWithBackoff,
   isQuotaError,
 } from './gmailFetcher.service';
-import { parseEmailBatch } from '../parsers/email.parser';
+import { parseEmailBatch, groundEmailTransactions } from '../parsers/email.parser';
 import { BANK_EMAIL_DOMAINS, emailAddressFromHeader, isBankEmailAddress, isBankTransactionEmail } from '../parsers/bankTransactionEmail';
 import { extractBatchWithGemini } from './geminiExtractor.service';
 import { deduplicateBatch } from './deduplication.service';
@@ -820,7 +820,7 @@ export async function searchGmailTransactionsByDate(
     query: userQuery,
     fetchBudget = config.gmail.maxMessageFetches,
     existingTransactions = [],
-    useGemini = true,
+    useGemini = false,
     deferMatching = false,
   } = options;
 
@@ -1047,7 +1047,8 @@ export async function searchGmailTransactionsByDate(
   parseFailures += (fetchedMessages.length - structuredEmails.length);
 
   // 7. Validate and deduplicate
-  const { valid } = validateBatch(extractedTransactions);
+  const { valid } = validateBatch(groundEmailTransactions(extractedTransactions, parsedEmails));
+  needsReview = 0;
   const { unique, duplicatesSkipped } = deferMatching
     ? { unique: valid, duplicatesSkipped: 0 }
     : deduplicateBatch(valid, existingTransactions);

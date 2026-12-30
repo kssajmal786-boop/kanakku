@@ -17,6 +17,7 @@ import { getGmailConnectionStatus, initiateGmailConnect, getGmailSyncSettings, s
 import { syncPendingSmsTransactions, importPastedSmsMessages } from '../services/smsSync.js';
 import { showToast } from '../app.js';
 import { formatCurrency } from '../services/currency.js';
+import { partyLabel } from '../services/transactionParty.js';
 
 let _activePreset = 'today';
 let _isSyncing = false;
@@ -231,7 +232,7 @@ export async function renderGmailSync(container) {
             <div class="text-lg font-bold font-mono" id="metric-skipped" style="color:var(--color-text-muted);">0</div>
           </div>
           <div class="metric-box" style="padding:var(--space-2);background:var(--color-surface-alt);border-radius:var(--radius-md);">
-            <div class="console-eyebrow" style="font-size:9px;">NEEDS REVIEW</div>
+            <div class="console-eyebrow" style="font-size:9px;">SKIPPED UNCLEAR</div>
             <div class="text-lg font-bold font-mono" id="metric-review" style="color:var(--color-brand-accent);">0</div>
           </div>
         </div>
@@ -665,7 +666,7 @@ async function executeSync(container, { startDate, endDate, incremental = false 
       const parts = [];
       if (result.newTransactions > 0) parts.push(`${result.newTransactions} added`);
       if (result.duplicatesSkipped > 0) parts.push(`${result.duplicatesSkipped} duplicate${result.duplicatesSkipped !== 1 ? 's' : ''} skipped`);
-      if (result.needsReview > 0) parts.push(`${result.needsReview} need review`);
+      if (result.unresolved > 0) parts.push(`${result.unresolved} unclear or possible duplicates skipped`);
 
       const summaryText = parts.length > 0
         ? `✓ Sync complete: ${parts.join(' · ')}`
@@ -766,7 +767,7 @@ async function loadSyncMetrics(container) {
       if (processedEl) processedEl.textContent = String(stats.messagesFetched ?? 0);
       if (addedEl) addedEl.textContent = String(stats.newTransactions ?? 0);
       if (skippedEl) skippedEl.textContent = String(stats.duplicatesSkipped ?? 0);
-      if (reviewEl) reviewEl.textContent = String(stats.needsReview ?? 0);
+  if (reviewEl) reviewEl.textContent = String(stats.unresolved ?? 0);
     }
   } catch (_) {}
 }
@@ -831,21 +832,19 @@ async function renderRecentTransactions(container) {
             ${validTxns.map(t => {
               const isIncome = t.type === 'income';
               const dateOnly = t.date ? t.date.substring(0, 10) : '—';
-              const isLowConfidence = t.confidence !== undefined && t.confidence < 0.5;
+                const party = partyLabel(t);
               return `
                 <tr style="border-bottom:1px solid var(--color-border-subtle);transition:background var(--transition-fast);">
                   <td style="padding:var(--space-2) var(--space-1);font-family:var(--font-mono);white-space:nowrap;">${dateOnly}</td>
-                  <td style="padding:var(--space-2) var(--space-1);max-width:180px;" class="truncate" title="${escapeHtml(t.merchant || t.description || 'Transaction')}">
-                    <span style="font-weight:500;">${escapeHtml(t.merchant || t.description || 'Transaction')}</span>
+                  <td style="padding:var(--space-2) var(--space-1);max-width:180px;" class="truncate" title="${escapeHtml(party)}">
+                    <span style="font-weight:500;">${escapeHtml(party)}</span>
                   </td>
                   <td style="padding:var(--space-2) var(--space-1);white-space:nowrap;">
                     <span class="badge badge-neutral" style="font-size:9px;text-transform:uppercase;">${t.paymentMethod || 'other'}</span>
                     <span class="badge badge-${(Array.isArray(t.sources) && t.sources.includes('gmail') && t.sources.includes('sms')) ? 'success' : 'info'}" style="font-size:9px;margin-left:4px;">${(Array.isArray(t.sources) && t.sources.includes('gmail') && t.sources.includes('sms')) ? 'Gmail+SMS' : (t.source === 'sms' ? 'SMS' : 'Gmail')}</span>
                   </td>
                   <td style="padding:var(--space-2) var(--space-1);white-space:nowrap;">
-                    ${isLowConfidence
-                      ? `<span class="badge badge-warning" style="font-size:9px;">Review</span>`
-                      : `<span class="badge badge-success" style="font-size:9px;">Verified</span>`}
+                    <span class="badge badge-success" style="font-size:9px;">Imported</span>
                   </td>
                   <td style="padding:var(--space-2) var(--space-1);text-align:right;font-family:var(--font-mono);font-weight:600;white-space:nowrap;" class="${isIncome ? 'text-income' : 'text-expense'}">
                     ${formatCurrency(t.amount / 100, { sign: isIncome ? '+' : '-' })}

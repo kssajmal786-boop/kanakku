@@ -1,16 +1,16 @@
 import { fetchPendingSmsTransactions, ackSmsTransactions, parseSmsPreview } from './apiClient.js';
-import { importForReview } from './transactionReview.js';
+import { importAutomatically } from './transactionReview.js';
 import { refreshDashboard } from './dashboardService.js';
 
 export async function syncPendingSmsTransactions() {
   const { transactions = [], reviewTransactions = [] } = await fetchPendingSmsTransactions();
   const incoming = [...transactions, ...reviewTransactions.map(t => ({ ...t, needsReview: true }))];
-  const result = await importForReview(incoming);
-  // Acknowledge only after the local ledger and review queue have been saved.
-  if (incoming.length) await ackSmsTransactions(incoming.map(t => t.id).filter(Boolean), result.skipped);
-  if (result.added || result.merged || result.review) refreshDashboard();
+  const result = await importAutomatically(incoming, true);
+  // Leave unclear alerts pending on the server until they can be resolved.
+  if (result.acknowledgedIds.length) await ackSmsTransactions(result.acknowledgedIds, result.skipped);
+  if (result.added || result.merged) refreshDashboard();
   return { success: true, pulled: incoming.length, added: result.added, merged: result.merged,
-    duplicatesPrevented: result.skipped, reviewCount: result.review };
+    duplicatesPrevented: result.skipped, unresolved: result.unresolved };
 }
 
 export async function importPastedSmsMessages(messages) {
@@ -18,10 +18,10 @@ export async function importPastedSmsMessages(messages) {
   const parsed = await parseSmsPreview(messages, false);
   const incoming = [...(parsed.transactions || []),
     ...(parsed.reviewTransactions || []).map(t => ({ ...t, needsReview: true }))];
-  const result = await importForReview(incoming);
-  if (result.added || result.merged || result.review) refreshDashboard();
+  const result = await importAutomatically(incoming);
+  if (result.added || result.merged) refreshDashboard();
   return { success: true, detected: incoming.length, added: result.added, merged: result.merged,
-    duplicatesPrevented: result.skipped, reviewCount: result.review,
+    duplicatesPrevented: result.skipped, unresolved: result.unresolved,
     ignoredCount: parsed.ignoredCount || 0, failedTxnCount: parsed.failedTxnCount || 0,
     parseErrors: parsed.parseErrors?.length || 0 };
 }

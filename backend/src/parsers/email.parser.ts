@@ -18,12 +18,10 @@ import crypto from 'crypto';
 import { v5 as uuidv5 } from 'uuid';
 
 import { classifyEmail } from './classifier';
-import { extractAmount, extractAllAmounts } from './amount.parser';
+import { extractTransactionAmount, extractCounterparty, extractExplicitReference, factualDescription, hasDirectionEvidence } from './transactionFacts';
 import { extractDate, toDateOnly } from './date.parser';
 import {
-  extractMerchant,
   extractUpiVpa,
-  extractReference,
   extractAccountSuffix,
   extractAvailableBalance,
 } from './merchant.parser';
@@ -58,38 +56,6 @@ function generateTransactionId(signals: {
   return uuidv5(seed, TRANSACTION_ID_NAMESPACE);
 }
 
-// ─── Description Builder ──────────────────────────────────────────────────────
-
-function buildDescription(params: {
-  emailClass: string;
-  merchant: string | null;
-  subject: string;
-  upiVpa: string | null;
-}): string {
-  const { emailClass, merchant, subject, upiVpa } = params;
-
-  if (merchant) {
-    if (emailClass.includes('credit') || emailClass.includes('income')) {
-      return `Received from ${merchant}`;
-    }
-    if (emailClass === 'atm_withdrawal') {
-      return `ATM Cash Withdrawal`;
-    }
-    return `Payment to ${merchant}`;
-  }
-
-  if (upiVpa) {
-    if (emailClass.startsWith('upi_credit')) return `UPI credit from ${upiVpa}`;
-    if (emailClass.startsWith('upi_debit')) return `UPI payment to ${upiVpa}`;
-  }
-
-  // Fallback: clean up subject
-  return subject
-    .replace(/\s+/g, ' ')
-    .trim()
-    .substring(0, 100);
-}
-
 // ─── Main Parser ──────────────────────────────────────────────────────────────
 
 /**
@@ -117,8 +83,8 @@ export function parseEmail(email: ParsedEmail): ParseResult {
     }
 
     // ── 2. Extract amount ────────────────────────────────────────────────────
-    const amountResult = extractAmount(body) ?? extractAmount(email.subject);
-    if (!amountResult) {
+    const amountResult = extractTransactionAmount(body);
+    if (!amountResult || !hasDirectionEvidence(body, classification.type)) {
       return {
         success: false,
         transaction: null,
@@ -132,23 +98,18 @@ export function parseEmail(email: ParsedEmail): ParseResult {
     const date = extractDate(body) ?? extractDate(email.subject) ?? email.date;
 
     // ── 4. Extract merchant / payee ──────────────────────────────────────────
-    const merchant = extractMerchant(body, classification.emailClass);
+    const merchant = extractCounterparty(body, classification.type);
     const upiVpa = extractUpiVpa(body);
 
     // ── 5. Extract reference ─────────────────────────────────────────────────
-    const reference = extractReference(body);
+    const reference = extractExplicitReference(body);
 
     // ── 6. Extract account metadata ──────────────────────────────────────────
     const accountSuffix = extractAccountSuffix(body);
     const availableBalance = extractAvailableBalance(body);
 
     // ── 7. Build description ─────────────────────────────────────────────────
-    const description = buildDescription({
-      emailClass: classification.emailClass,
-      merchant,
-      subject: email.subject,
-      upiVpa,
-    });
+    const description = factualDescription(classification.type, merchant, classification.paymentMethod);
 
     // ── 8. Classify category ─────────────────────────────────────────────────
     const category = classifyCategory({
@@ -200,6 +161,7 @@ export function parseEmail(email: ParsedEmail): ParseResult {
       rawAmount: amountResult.rawAmount,
       tags: buildTags(classification.emailClass, classification.paymentMethod),
       metadata: {
+        sourceFactsVersion: 1,
         gmailMessageId: email.messageId,
         gmailThreadId: email.threadId,
         senderEmail: email.senderEmail,
@@ -306,4 +268,18 @@ export function parseEmailBatch(emails: ParsedEmail[]): {
   });
 
   return { parsed, failures };
+}
+
+// Even when optional model extraction is enabled, only persist facts that
+// the deterministic parser can recover from the original alert.
+export function groundEmailTransactions(
+  transactions: CanonicalTransaction[], emails: ParsedEmail[]
+): CanonicalTransaction[] {
+  const byId = new Map(emails.map(email => [email.messageId, email]));
+  return transactions.flatMap(transaction => {
+    const email = byId.get(transaction.metadata.gmailMessageId || '');
+    if (!email) return [];
+    const result = parseEmail(email);
+    return result.success && result.transaction ? [result.transaction] : [];
+  });
 }

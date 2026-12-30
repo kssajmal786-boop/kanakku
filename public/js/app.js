@@ -197,12 +197,6 @@ export function showMainApp() {
   // Real sync status (from gmailSync's own record, not invented)
   refreshSyncStatus();
 
-  // Build FAB
-  buildFAB();
-
-  // Build Floating AI Assistant Button
-  buildFloatingAI();
-
   // Update Header Avatar
   updateHeaderAvatar();
 
@@ -210,14 +204,10 @@ export function showMainApp() {
   buildPages();
 
   // Init router (will render correct page)
-  on('/budgets', () => renderPage('budgets'));
-  on('/loans', () => renderPage('loans'));
-  on('/shopping', () => renderPage('shopping'));
+  [...NAV_ITEMS.map(item => item.id), 'statements'].forEach(page => {
+    on('/' + page, () => renderPage(page));
+  });
   initRouter();
-
-  // Initial page render
-  const currentPage = getState('currentPage') || 'dashboard';
-  renderPage(currentPage);
 
   // Re-apply i18n
   rerender();
@@ -234,6 +224,7 @@ const NAV_ITEMS = [
   { id: 'shopping',     icon: iconList(),    key: 'nav.shopping'     },
   { id: 'reports',      icon: iconChart(),   key: 'nav.reports'      },
   { id: 'gmail',        icon: iconMail(),    key: 'nav.gmail'        },
+  { id: 'statements',   icon: iconList(),    key: 'nav.statements'   },
   { id: 'settings',     icon: iconSettings(),key: 'nav.settings'     },
 ];
 
@@ -243,23 +234,54 @@ function buildBottomNav() {
 
   navEl.innerHTML = `
     <div class="bottom-nav-inner">
-      ${NAV_ITEMS.filter(item => !['budgets', 'loans', 'shopping'].includes(item.id)).map(item => `
+      ${['dashboard', 'transactions', 'budgets'].map(id => NAV_ITEMS.find(item => item.id === id)).map(item => `
         <button class="nav-item" data-page="${item.id}" aria-label="${t(item.key)}">
           <div class="nav-icon-wrap">${item.icon}</div>
           <span class="nav-label" data-i18n="${item.key}"></span>
         </button>
       `).join('')}
+      <button class="nav-item" id="nav-more" aria-haspopup="dialog">
+        <div class="nav-icon-wrap"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></div>
+        <span class="nav-label" data-i18n="nav.more"></span>
+      </button>
     </div>
   `;
 
-  navEl.querySelectorAll('.nav-item').forEach(btn => {
+  navEl.querySelectorAll('.nav-item[data-page]').forEach(btn => {
     btn.addEventListener('click', () => {
       navigate(`/${btn.dataset.page}`);
-      renderPage(btn.dataset.page);
     });
   });
 
+  navEl.querySelector('#nav-more').addEventListener('click', showMoreNavigation);
   rerender();
+}
+
+function showMoreNavigation() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'more-navigation';
+  dialog.setAttribute('aria-label', t('nav.more'));
+  const pages = NAV_ITEMS.filter(item => !['dashboard', 'transactions', 'budgets'].includes(item.id));
+  dialog.innerHTML = `<div class="more-navigation-header"><h2>${t('nav.more')}</h2>
+    <button class="btn btn-ghost" data-close>${t('app.close')}</button></div>
+    <div class="more-navigation-list">${pages.map(item => `
+      <button class="more-navigation-item" data-page="${item.id}">${item.icon}<span>${t(item.key)}</span></button>`).join('')}
+      <button class="more-navigation-item" data-receipt>${iconList()}<span>${t('nav.scanReceipt')}</span></button>
+    </div>`;
+  document.body.appendChild(dialog);
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  dialog.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (event.target === dialog || button?.hasAttribute('data-close')) dialog.close();
+    else if (button?.dataset.page) {
+      dialog.close();
+      navigate('/' + button.dataset.page);
+    } else if (button?.hasAttribute('data-receipt')) {
+      dialog.close();
+      showReceiptUpload();
+    }
+  });
+  dialog.showModal();
 }
 
 function buildDesktopSidebar() {
@@ -278,6 +300,7 @@ function buildDesktopSidebar() {
       </button>
     `).join('')}
     <div class="desktop-nav-footer">
+      <button class="desktop-nav-item" id="sidebar-receipt">${iconList()}<span data-i18n="nav.scanReceipt"></span></button>
       <span class="sync-pill offline" id="sidebar-sync-pill">
         <span class="sync-pill-dot"></span>
         <span id="sidebar-sync-label">—</span>
@@ -287,8 +310,8 @@ function buildDesktopSidebar() {
 
   el.querySelectorAll('.desktop-nav-item').forEach(btn => {
     btn.addEventListener('click', () => {
+      if (btn.id === 'sidebar-receipt') { showReceiptUpload(); return; }
       navigate(`/${btn.dataset.page}`);
-      if (!['budgets', 'loans', 'shopping'].includes(btn.dataset.page)) renderPage(btn.dataset.page);
     });
   });
 
@@ -349,6 +372,7 @@ export function renderPage(page, options = {}) {
   document.querySelectorAll('.nav-item, .desktop-nav-item').forEach(el => {
     el.classList.toggle('active', el.dataset.page === page);
   });
+  document.getElementById('nav-more')?.classList.toggle('active', !['dashboard', 'transactions', 'budgets'].includes(page));
 
   // Show/hide pages
   document.querySelectorAll('.page').forEach(el => el.classList.remove('active'));
@@ -652,10 +676,7 @@ export function showReceiptUpload() {
         showToast('error', t('shopping.duplicate')); return;
       }
       let choice = '';
-      if (matches.candidates.length) {
-        if (!window.confirm(t('shopping.match') + ' ' + t('shopping.separate') + '?')) return;
-        choice = 'separate';
-      }
+      if (matches.candidates.length) { showToast('info', t('shopping.duplicate')); return; }
       await saveReviewedReceipt(bill, choice);
       close();
       window.dispatchEvent(new Event('cashflow:transactions-updated'));

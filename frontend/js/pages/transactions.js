@@ -12,7 +12,6 @@ import {
 } from '../services/transactionsAdapter.js';
 import { formatCurrency, getCurrencySymbol } from '../services/currency.js';
 import { filterTransactionView } from '../services/transactionFilters.js';
-import { getTransactionReviews, resolveTransactionReview } from '../services/transactionReview.js';
 import { localDay } from '../services/budgetEngine.js';
 
 // ── State ──────────────────────────────────────────────────
@@ -42,7 +41,6 @@ export async function renderTransactions(container) {
   _container = container;
 
   container.innerHTML = `
-    <div id="transaction-reviews" class="section" hidden></div>
     <!-- Search -->
     <div class="section animate-fade-in-up" style="margin-bottom:var(--space-3);">
       <div class="search-bar" id="txn-search-bar">
@@ -60,6 +58,8 @@ export async function renderTransactions(container) {
       `).join('')}
     </div>
 
+    <details class="transaction-options">
+    <summary>${t('app.filter')} · ${t('nav.gmail')} / SMS</summary>
     <!-- Source Filter Chips (Gmail / SMS / Both) -->
     <div class="scroll-row section animate-fade-in-up delay-1" style="padding-bottom:var(--space-2);margin-bottom:var(--space-2);" id="source-filter-row">
       ${[
@@ -85,6 +85,7 @@ export async function renderTransactions(container) {
       </label>
       <button type="button" id="txn-clear-dates" class="btn btn-secondary">Clear dates</button>
     </div>
+    </details>
 
     <!-- Header row with live counter and Add button -->
     <div class="section flex flex-between items-center animate-fade-in-up delay-1" style="margin-bottom:var(--space-3);">
@@ -103,7 +104,7 @@ export async function renderTransactions(container) {
     </div>
   `;
 
-  await Promise.all([loadTransactions(), renderTransactionReviews(container)]);
+  await loadTransactions();
   setupHandlers();
   const [route, query] = (window.location.hash || '').split('?');
   const params = new URLSearchParams(query || '');
@@ -114,43 +115,6 @@ export async function renderTransactions(container) {
     showAddEditModal(null, { ...defaults, returnToDashboard: params.get('from') === 'dashboard' });
   }
   import('../i18n.js').then(({ rerender }) => rerender());
-}
-
-async function renderTransactionReviews(container) {
-  const section = container.querySelector('#transaction-reviews');
-  if (!section) return;
-  try {
-    const rows = await getTransactionReviews();
-    section.hidden = !rows.length;
-    if (!rows.length) return;
-    const describe = txn => `${escapeHtml(txn.merchant || txn.description || 'Transaction')} ·
-      ${escapeHtml(String(txn.date).slice(0, 10))} · ${escapeHtml(txn.currency || 'INR')}
-      ${escapeHtml((txn.amount / 100).toLocaleString('en-IN'))} · ${escapeHtml(txn.type)}`;
-    section.innerHTML = `<div class="console-panel"><h2 class="section-title">${t('importReview.title')}</h2>
-      <p class="text-sm text-muted">${t('importReview.help')}</p>
-      ${rows.map(row => `<div class="budget-row"><div>
-        <p><strong>${t('importReview.imported')}</strong> · ${describe(row.incoming)}</p>
-        ${row.candidates.map(c => `<p class="text-sm">${t('importReview.existing')} · ${describe(c)}</p>
-          <button class="btn btn-secondary" data-review="${escapeHtml(row.id)}" data-choice="${escapeHtml(c.id)}">${t('importReview.merge')}</button>`).join('')}
-        <button class="btn btn-secondary" data-review="${escapeHtml(row.id)}" data-choice="separate">${t('importReview.separate')}</button>
-      </div></div>`).join('')}</div>`;
-    section.onclick = async event => {
-      const button = event.target.closest('[data-review]');
-      if (!button) return;
-      button.disabled = true;
-      try {
-        await resolveTransactionReview(button.dataset.review, button.dataset.choice);
-        await Promise.all([loadTransactions(), renderTransactionReviews(container)]);
-        window.dispatchEvent(new CustomEvent('cashflow:transactions-updated'));
-      } catch {
-        button.disabled = false;
-        window.alert(t('importReview.changed'));
-      }
-    };
-  } catch {
-    section.hidden = false;
-    section.textContent = t('importReview.failed');
-  }
 }
 
 // ── Load & Render List ─────────────────────────────────────
@@ -204,7 +168,6 @@ function renderTxnList(list) {
                 <span>${METHOD_ICONS[txn.paymentMethod] || ''} ${t(`transactions.paymentMethods.${txn.paymentMethod}`) || txn.paymentMethod}</span>
                 <span class="badge badge-${sourceBadgeClass(txn)}"
                       style="font-size:9px;padding:1px 6px;">${formatSourceBadge(txn)}</span>
-                ${txn.confidence != null && txn.confidence < 0.65 ? '<span class="badge badge-warning" style="font-size:9px;padding:1px 6px;">Review</span>' : ''}
               </div>
             </div>
             <div style="text-align:right;flex-shrink:0;">
@@ -339,7 +302,7 @@ function showAddEditModal(existingTxn = null, defaults = {}) {
             <label class="form-label" data-i18n="transactions.merchant"></label>
             <input id="txn-merchant" class="form-input" type="text"
                    placeholder="${t('transactions.merchantPlaceholder')}"
-                   value="${escapeHtml(existingTxn?.merchant || '')}"
+                   value="${escapeHtml(existingTxn?.rawMerchant || '')}"
                    autocomplete="off" />
           </div>
 
@@ -479,7 +442,7 @@ function showAddEditModal(existingTxn = null, defaults = {}) {
     btn.disabled = true;
 
     const payload = {
-      merchant:      backdrop.querySelector('#txn-merchant').value.trim() || (selectedType === 'expense' ? 'Expense' : 'Income'),
+      merchant:      backdrop.querySelector('#txn-merchant').value.trim(),
       amount:        amountVal,
       type:          selectedType,
       category:      backdrop.querySelector('#txn-category').value,
@@ -554,10 +517,10 @@ async function showDetailModal(id) {
           ${detailRow('🏷️', 'Category', t(`transactions.categories.${txn.category}`) || txn.category)}
           ${detailRow(METHOD_ICONS[txn.paymentMethod] || '💳', 'Payment', t(`transactions.paymentMethods.${txn.paymentMethod}`) || txn.paymentMethod)}
           ${detailRow('📌', 'Source', formatSourceBadge(txn))}
+          ${txn.counterpartyKnown ? detailRow(txn.type === 'income' ? '↙' : '↗', txn.type === 'income' ? 'Sender' : 'Payee', escapeHtml(txn.merchant)) : ''}
           ${txn.accountReference ? detailRow('💳', 'Account', escapeHtml(txn.accountReference)) : ''}
           ${txn.metadata?.bankName ? detailRow('🏦', 'Bank', escapeHtml(txn.metadata.bankName)) : ''}
           ${txn.reference ? detailRow('🔢', 'Reference', escapeHtml(txn.reference)) : ''}
-          ${txn.confidence != null && txn.confidence < 0.65 ? detailRow('⚠️', 'Status', '<span class="badge badge-warning" style="font-size:10px;">Needs Review</span>') : ''}
           ${txn.note ? detailRow('📝', 'Note', escapeHtml(txn.note)) : ''}
         </div>
 

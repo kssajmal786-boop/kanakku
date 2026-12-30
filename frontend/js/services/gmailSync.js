@@ -11,7 +11,7 @@
 
 import { api } from './apiClient.js';
 import { getDB } from './db.js';
-import { importForReview } from './transactionReview.js';
+import { importAutomatically } from './transactionReview.js';
 
 const SYNC_META_KEY = 'gmail_sync';
 
@@ -53,7 +53,7 @@ export async function getLastSyncStats() {
  * @param {string} params.endDate   YYYY-MM-DD
  * @param {Function} [params.onProgress]
  * @param {string} [params.query]
- * @param {boolean} [params.useGemini=true]
+ * @param {boolean} [params.useGemini=false]
  * @returns {Promise<object>}
  */
 export async function syncGmailDateRange({
@@ -61,7 +61,7 @@ export async function syncGmailDateRange({
   endDate,
   onProgress,
   query,
-  useGemini = true,
+  useGemini = false,
 } = {}) {
   const progress = (msg) => { if (onProgress) onProgress(msg); };
 
@@ -192,7 +192,7 @@ export async function syncGmailDateRange({
   let storeResult = { added: 0, skipped: 0 };
   if (transactions.length > 0) {
     try {
-      storeResult = await importForReview(transactions);
+      storeResult = await importAutomatically(transactions);
     } catch (err) {
       return {
         success: false,
@@ -212,7 +212,7 @@ export async function syncGmailDateRange({
       messagesFetched,
       messagesDeferred,
       newTransactions: storeResult.added,
-      reviewQueued: storeResult.review || 0,
+      unresolved: storeResult.unresolved || 0,
       duplicatesSkipped: duplicatesSkipped + storeResult.skipped,
       parseFailures,
       needsReview,
@@ -233,7 +233,7 @@ export async function syncGmailDateRange({
     messagesFetched,
     messagesDeferred,
     newTransactions: storeResult.added,
-    reviewQueued: storeResult.review || 0,
+    unresolved: storeResult.unresolved || 0,
     duplicatesSkipped: duplicatesSkipped + storeResult.skipped,
     parseFailures,
     needsReview,
@@ -357,7 +357,7 @@ export async function syncGmail({ force = false, startDate, endDate, onProgress,
   let storeResult = { added: 0, skipped: 0 };
   if (transactions.length > 0) {
     try {
-      storeResult = await importForReview(transactions);
+      storeResult = await importAutomatically(transactions);
     } catch (err) {
       return {
         success: false,
@@ -377,7 +377,7 @@ export async function syncGmail({ force = false, startDate, endDate, onProgress,
       messagesFetched: messagesFetched || totalEmailsProcessed,
       messagesDeferred,
       newTransactions: storeResult.added,
-      reviewQueued: storeResult.review || 0,
+      unresolved: storeResult.unresolved || 0,
       duplicatesSkipped: duplicatesSkipped + storeResult.skipped,
       parseFailures,
       needsReview,
@@ -396,7 +396,7 @@ export async function syncGmail({ force = false, startDate, endDate, onProgress,
     messagesFetched: messagesFetched || totalEmailsProcessed,
     messagesDeferred,
     newTransactions: storeResult.added,
-    reviewQueued: storeResult.review || 0,
+    unresolved: storeResult.unresolved || 0,
     duplicatesSkipped: duplicatesSkipped + storeResult.skipped,
     parseFailures,
     totalEmailsProcessed,

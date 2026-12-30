@@ -1,5 +1,21 @@
 # Smart Finance handoff
 
+## Update 2026-12-30 — transaction details and simpler navigation
+
+- Gmail and SMS parsing now copies explicitly named payees and senders from the alert. It ignores balances when extracting amounts and skips messages with conflicting amounts or unsupported direction. Optional model output is checked against the original email.
+- Imported transactions without a supported name show “Sender not provided” or “Payee not provided”. Older inferred names are hidden until a matching alert is re-synced. Matching, unedited single-source records can refresh their labels without changing their amounts. Manually edited and multi-source records are preserved.
+- Automatic imports no longer ask the user to decide whether a payment happened. Unclear records and possible duplicates stay out of the ledger. SMS alerts are acknowledged only after they are saved or matched. Unresolved relay records remain pending.
+- The dashboard highlights the monthly balance, spending today and salary. Mobile navigation has Dashboard, Transactions, Budgets and More. The More menu includes the other pages and receipt scanning. Transaction date and source filters are collapsed by default.
+- `npm run build`, `npm run test:frontend` (43 tests), and the full backend suite (221 tests) passed with synthetic data. Generated static assets and backend output were refreshed.
+
+### Verification still needed
+
+- Live Gmail and Android SMS sync have not been tested with the owner's accounts. Re-sync the relevant Gmail date range to refresh eligible older labels. Existing amounts and dates are not automatically corrected.
+- If a bank omits a payee or uses an unsupported format, the app leaves the name unknown. Obtain a redacted example of the original alert to extend the parser and add a regression test.
+- Old SMS relay records without the new source facts remain pending. A fresh paste of the original alert can be parsed. Check live deployment status and browser layout after publishing.
+
+---
+
 ## Bank-only Gmail transaction imports
 
 - Gmail transaction discovery now searches the existing list of bank domains. Payment apps and card networks are excluded unless the sender is a listed bank.

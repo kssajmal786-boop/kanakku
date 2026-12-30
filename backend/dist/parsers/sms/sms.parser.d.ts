@@ -7,9 +7,7 @@
  *   3. Reuse existing amount, date, merchant, reference, account, balance &
  *      category parsers from backend/src/parsers/
  *   4. Detect debit / credit / refund / reversal / ATM transfer
- *   5. Assign confidence [0..1]; flag uncertain parses for user review
- *   6. Optional Gemini fallback ONLY when eligible financial SMS has low
- *      deterministic confidence (< 0.5) — NEVER sends OTPs or personal texts
+ *   5. Assign confidence [0..1]; leave uncertain parses out of automatic imports
  * ─────────────────────────────────────────────────────────────────────────
  */
 import type { IncomingSmsMessage, SmsBatchParseSummary, SmsParseResult } from '../../types/sms.types';
@@ -20,6 +18,6 @@ export declare function sanitizeSenderHeader(sender: string): string;
  */
 export declare function computeSmsHash(msg: IncomingSmsMessage): string;
 export declare function parseSmsMessage(msg: IncomingSmsMessage): SmsParseResult;
-export declare function parseSmsBatch(messages: IncomingSmsMessage[], options?: {
+export declare function parseSmsBatch(messages: IncomingSmsMessage[], _options?: {
     useGeminiFallback?: boolean;
 }): Promise<SmsBatchParseSummary>;

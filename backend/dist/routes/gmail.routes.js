@@ -50,8 +50,7 @@ router.use(auth_middleware_1.requireAuth);
  */
 router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_middleware_1.validateGmailSync, async (req, res) => {
     const user = req.user;
-    const { since, maxResults, historyId, existingTransactions = [], useGemini = true, // Default to Gemini; client can opt out
-    deferMatching = false, } = req.body;
+    const { since, maxResults, historyId, existingTransactions = [], useGemini = false, deferMatching = false, } = req.body;
     logger_1.logger.info('Gmail sync started', {
         userId: user.userId,
         isIncremental: !!historyId,
@@ -192,7 +191,8 @@ router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_mid
             parseFailureCount = failures.length;
         }
         // ── 5. Validate & normalise ──────────────────────────────────────────
-        const { valid: validTransactions, invalidCount } = (0, normalizer_service_1.validateBatch)(allParsed);
+        const { valid: validTransactions, invalidCount } = (0, normalizer_service_1.validateBatch)((0, email_parser_1.groundEmailTransactions)(allParsed, parsedEmails));
+        needsReviewCount = 0;
         // ── 6. Deduplicate against client-provided existing transactions ──────
         const { unique, duplicatesSkipped } = deferMatching === true
             ? { unique: validTransactions, duplicatesSkipped: 0 }
@@ -297,7 +297,7 @@ router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_mid
  */
 router.post('/search-transactions', rateLimit_middleware_1.generalRateLimiter, async (req, res) => {
     const user = req.user;
-    const { startDate, endDate, query, limit, existingTransactions = [], useGemini = true, deferMatching = false, } = req.body;
+    const { startDate, endDate, query, limit, existingTransactions = [], useGemini = false, deferMatching = false, } = req.body;
     if (!startDate || !endDate || typeof startDate !== 'string' || typeof endDate !== 'string') {
         (0, response_1.sendError)(res, 'startDate and endDate are required in YYYY-MM-DD format.', 400, 'INVALID_DATE_RANGE');
         return;

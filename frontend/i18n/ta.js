@@ -38,6 +38,8 @@ export default {
 
   // ===== Navigation =====
   nav: {
+    more: 'மேலும்',
+    scanReceipt: 'ரசீதை ஸ்கேன் செய்',
     dashboard:    'முகப்பு',
     chat:         'அரட்டை',
     transactions: 'பரிவர்த்தனைகள்',
