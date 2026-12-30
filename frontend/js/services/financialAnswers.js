@@ -1,3 +1,6 @@
+import { safeToSpend, checkAffordability, calendarEvents, dayOffset } from './financialPlanning.js';
+import { spendingInsights } from './spendingInsights.js';
+
 // Answers to common questions are calculated from the same snapshot as the dashboard.
 function languageOf(text, preferred) {
   if (/[\u0B80-\u0BFF]/.test(text)) return 'ta';
@@ -13,7 +16,7 @@ function requestedAmount(text) {
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
-export function answerFinancialQuestion(text, snapshot, preferred = 'en') {
+export function answerFinancialQuestion(text, snapshot, preferred = 'en', planning = null) {
   if (!snapshot || typeof text !== 'string') return null;
   const q = text.toLowerCase();
   // Requests to change records must continue through the existing action flow.
@@ -32,6 +35,34 @@ export function answerFinancialQuestion(text, snapshot, preferred = 'en') {
     return say(`Your current view uses ${snapshot.currency}. Please enter the amount in that currency; no exchange rate is available.`,
       `தற்போதைய நாணயம் ${snapshot.currency}. அதே நாணயத்தில் தொகையை உள்ளிடவும். மாற்று விகிதம் கிடைக்கவில்லை.`,
       `Current view ${snapshot.currency}. Andha currency-la amount sollunga; exchange rate available illa.`);
+  }
+  if (planning) {
+    const guide = safeToSpend(planning);
+    if (/afford|buy|purchase|வாங்க|vaanga|mudiyum/.test(q) && amount !== null) {
+      const result = checkAffordability(amount, guide);
+      return say(`${result.level}: ${result.reason} Today’s estimate is ${guide.daily === null ? 'unavailable' : money(guide.daily)}.`,
+        `மதிப்பீடு: ${result.level}. ${result.reason}`, `${result.level}: ${result.reason}`);
+    }
+    if (/safe.to.spend|daily.*limit|how much.*spend.*today|இன்று.*செலவழிக்க|innaikku.*spend/.test(q)) {
+      return guide.daily === null ? noPlan : say(
+        `Your daily spending estimate is ${money(guide.daily)}, with ${money(guide.reserved)} reserved for commitments and ${guide.daysLeft} days left. This uses ${guide.mode}.`,
+        `இன்றைய செலவு மதிப்பீடு ${money(guide.daily)}. ${money(guide.reserved)} கட்டணங்களுக்கு ஒதுக்கப்பட்டுள்ளது.`,
+        `Daily estimate ${money(guide.daily)}. Commitments-ku ${money(guide.reserved)} reserve pannirukkom.`);
+    }
+    if (/calendar|next 30 days|next month.*bills|upcoming commitments/.test(q)) {
+      const events = calendarEvents({ ...planning, from: planning.today, to: dayOffset(planning.today, 29) })
+        .filter(e => ['payment', 'loan'].includes(e.kind) && e.status !== 'paid');
+      return events.length ? 'Upcoming commitments in the next 30 days:\n' +
+        events.map(e => e.title + ' · ' + e.date + ' · ' + money(e.amount)).join('\n') : 'No unpaid commitments are scheduled in the next 30 days.';
+    }
+    if (/spending insights|spending pattern|money leaks|spending score|behaviour|behavior/.test(q)) {
+      const s = spendingInsights(planning);
+      if (/score/.test(q)) return s.score === null ? 'There is not enough data for a behaviour score.' :
+        'Spending behaviour score: ' + s.score + '/100. ' + s.factors.map(f => f.name + ' ' + f.points + '/' + f.max).join(', ') + '. This is a planning indicator.';
+      return s.recommendations.length ? s.recommendations.map(r => r.pattern + ' ' + r.why + ' ' + r.action +
+        (r.potential != null ? ' Potential reduction: ' + money(r.potential) + '.' : '')).join('\n') :
+        'There is not enough recorded evidence for a spending recommendation yet.';
+    }
   }
   if (amount !== null && /afford|buy|purchase|வாங்க|vaanga|mudiyum/.test(q)) {
     if (snapshot.remaining === null) return noPlan;

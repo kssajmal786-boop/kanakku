@@ -6,11 +6,11 @@ export async function syncPendingSmsTransactions() {
   const { transactions = [], reviewTransactions = [] } = await fetchPendingSmsTransactions();
   const incoming = [...transactions, ...reviewTransactions.map(t => ({ ...t, needsReview: true }))];
   const result = await importAutomatically(incoming, true);
-  // Leave unclear alerts pending on the server until they can be resolved.
+  // Acknowledge saved or locally queued records. Leave other alerts pending.
   if (result.acknowledgedIds.length) await ackSmsTransactions(result.acknowledgedIds, result.skipped);
   if (result.added || result.merged) refreshDashboard();
   return { success: true, pulled: incoming.length, added: result.added, merged: result.merged,
-    duplicatesPrevented: result.skipped, unresolved: result.unresolved };
+    duplicatesPrevented: result.skipped, reviewCount: result.review, unresolved: result.unresolved };
 }
 
 export async function importPastedSmsMessages(messages) {
@@ -21,7 +21,7 @@ export async function importPastedSmsMessages(messages) {
   const result = await importAutomatically(incoming);
   if (result.added || result.merged) refreshDashboard();
   return { success: true, detected: incoming.length, added: result.added, merged: result.merged,
-    duplicatesPrevented: result.skipped, unresolved: result.unresolved,
+    duplicatesPrevented: result.skipped, reviewCount: result.review, unresolved: result.unresolved,
     ignoredCount: parsed.ignoredCount || 0, failedTxnCount: parsed.failedTxnCount || 0,
     parseErrors: parsed.parseErrors?.length || 0 };
 }

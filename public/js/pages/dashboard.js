@@ -4,6 +4,8 @@ import { getCurrentCurrency, formatCurrency } from '../services/currency.js';
 import { getFinancialOverview } from '../services/financialOverview.js';
 import { getDashboardData } from '../services/dashboardService.js';
 import { partyLabel } from '../services/transactionParty.js';
+import { getPlanningData } from '../services/planningStore.js';
+import { safePanel, bindSafePanel, reminderBanner, recordReminderDisplay } from '../services/planningView.js';
 
 const labels = {
   en: {
@@ -46,7 +48,9 @@ const link = (path, text, primary = false) =>
 export async function renderDashboard(container) {
   container.innerHTML = '<div class="section skeleton" style="height:180px"></div>';
   try {
-    const d = await getFinancialOverview(getCurrentCurrency().code);
+    const currency = getCurrentCurrency().code;
+    const [d, planning] = await Promise.all([getFinancialOverview(currency), getPlanningData(currency)]);
+    const reminders = reminderBanner(planning);
     const l = labels[getLang()] || labels.en;
     const guide = d.spendingGuide;
     const card = (title, value, note = '', featured = false) => `<div class="money-card ${featured ? 'money-card-featured' : ''}">
@@ -85,11 +89,9 @@ export async function renderDashboard(container) {
         ${card(l.salary, money(d.salaryReceived), d.income > d.salaryReceived ? l.otherIncome + ' · ' + money(d.income - d.salaryReceived) : '')}
       </section>
       ${d.salaryReceived === 0 ? `<div class="dashboard-salary-action">${link('transactions?add=salary&from=dashboard', l.addIncome)}</div>` : ''}
-      ${panel(l.daily, guide.dailyLimit === null ? empty(l.noIncome) : `
-        <div class="daily-limit-amount">${escape(money(guide.dailyLimit))}</div>
-        <progress class="daily-limit-progress" max="100" value="${progress}" aria-label="${escape(l.spent)}"></progress>
-        ${row(l.spent, money(d.todayExpenses))}${row(l.left, money(guide.leftToday))}
-        <p class="money-help">${escape(l.guide)}</p>`, link('budgets', l.budgets))}
+      ${reminders.html}
+      ${safePanel(planning)}
+      <div class="budget-actions">${link('calendar', 'Financial Calendar')} · ${link('insights', 'Spending Insights')}</div>
       <div class="simple-dashboard-columns">
         ${panel(l.subscriptions, subscriptions || empty(l.noSubscriptions),
           link(d.subscriptions.length ? 'budgets' : 'budgets?add=subscription', d.subscriptions.length ? l.manage : l.addSubscription))}
@@ -103,6 +105,8 @@ export async function renderDashboard(container) {
         </div></details>
       ${panel(l.shopping, `<p class="money-help">${escape(l.shoppingNote)}</p>`, link('shopping', l.open, true))}
     </div>`;
+    bindSafePanel(container, planning, () => renderDashboard(container));
+    recordReminderDisplay(container, planning, reminders.due);
     const details = container.querySelector('#dashboard-details');
     let signalsLoaded = false;
     details?.addEventListener('toggle', async () => {

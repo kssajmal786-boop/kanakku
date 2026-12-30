@@ -7,6 +7,8 @@ import { initRouter, navigate, on }       from './router.js';
 import { getState, setState, loadSession, persistSession, clearSession } from './store.js';
 import { renderOnboarding }   from './pages/onboarding.js';
 import { renderDashboard }    from './pages/dashboard.js';
+import { renderCalendar } from './pages/calendar.js';
+import { renderInsights } from './pages/insights.js';
 import { renderChat }         from './pages/chat.js';
 import { renderTransactions } from './pages/transactions.js';
 import { renderBudgets } from './pages/budgets.js';
@@ -220,6 +222,8 @@ const NAV_ITEMS = [
   { id: 'chat',         icon: iconChat(),    key: 'nav.chat'         },
   { id: 'transactions', icon: iconList(),    key: 'nav.transactions' },
   { id: 'budgets',      icon: iconChart(),   key: 'nav.budgets'      },
+  { id: 'calendar',     icon: iconList(),    key: 'nav.calendar'     },
+  { id: 'insights',     icon: iconChart(),   key: 'nav.insights'     },
   { id: 'loans',        icon: iconChart(),   key: 'nav.loans'        },
   { id: 'shopping',     icon: iconList(),    key: 'nav.shopping'     },
   { id: 'reports',      icon: iconChart(),   key: 'nav.reports'      },
@@ -358,7 +362,7 @@ function buildPages() {
   const pagesContainer = document.getElementById('pages-container');
   if (!pagesContainer) return;
 
-  const pages = ['dashboard','chat','transactions','budgets','loans','shopping','reports','statements','gmail','settings'];
+  const pages = ['dashboard','chat','transactions','budgets','calendar','insights','loans','shopping','reports','statements','gmail','settings'];
   pagesContainer.innerHTML = pages.map(p => `
     <div id="page-${p}" class="page" role="main">
       <div class="container" id="page-${p}-content"></div>
@@ -388,6 +392,8 @@ export function renderPage(page, options = {}) {
     case 'chat':         renderChat(content, options);         break;
     case 'transactions': renderTransactions(content, options); break;
     case 'budgets':      renderBudgets(content, options);      break;
+    case 'calendar':     renderCalendar(content, options);     break;
+    case 'insights':     renderInsights(content, options);     break;
     case 'loans':        renderLoans(content, options);        break;
     case 'shopping':     renderShopping(content, options);     break;
     case 'reports':      renderReports(content, options);      break;

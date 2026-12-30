@@ -70,3 +70,27 @@ button:focus-visible, a:focus-visible, summary:focus-visible {
   outline: 2px solid var(--color-brand-primary);
   outline-offset: 3px;
 }
+.planning-page h2, .planning-panel h2 { font-weight: 700; }
+.planning-panel details { margin-top: 1rem; }
+.planning-panel summary { cursor: pointer; font-weight: 600; padding: .6rem 0; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .25rem; margin-top: 1rem; }
+.calendar-grid > strong { text-align: center; font-size: .8rem; }
+.calendar-cell { min-height: 5.5rem; min-width: 0; padding: .3rem; border: 1px solid var(--color-border); border-radius: .5rem; }
+.calendar-cell > button:first-child { font-weight: 600; padding: .2rem; }
+.calendar-today { border-color: var(--color-brand-primary); background: var(--color-surface-alt); }
+.calendar-outside { opacity: .65; }
+.calendar-event { display: block; width: 100%; text-align: left; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; border-radius: .3rem; margin-top: .2rem; padding: .2rem; font-size: .72rem;
+  background: #dcece7; color: #164e43; }
+.calendar-event[data-category="loan"], .calendar-event[data-category="credit_card"] { background: #e5def7; color: #49327e; }
+.calendar-event[data-category="salary"], .calendar-event[data-category="income"] { background: #ccebd3; color: #17552c; }
+.calendar-event[data-category="subscription"], .calendar-event[data-category="mobile"] { background: #ffe7c5; color: #744100; }
+.insight-bar { display: grid; grid-template-columns: minmax(5rem, 1fr) 2fr auto; align-items: center; gap: .7rem;
+  width: 100%; text-align: left; padding: .65rem 0; }
+.insight-bar .overview-track > span { display: block; height: 100%; background: var(--color-brand-primary); border-radius: inherit; }
+.insight-recommendation { padding: .8rem 0; border-bottom: 1px solid var(--color-border); }
+@media (max-width: 680px) {
+  .calendar-cell { min-height: 3.8rem; padding: .15rem; }
+  .calendar-event { font-size: .62rem; }
+  .planning-page .simple-money-row { flex-wrap: wrap; }
+}

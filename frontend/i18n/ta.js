@@ -38,6 +38,8 @@ export default {
 
   // ===== Navigation =====
   nav: {
+    calendar: 'நிதி நாட்காட்டி',
+    insights: 'செலவுப் பகுப்பாய்வு',
     more: 'மேலும்',
     scanReceipt: 'ரசீதை ஸ்கேன் செய்',
     dashboard:    'முகப்பு',

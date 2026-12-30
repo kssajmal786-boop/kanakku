@@ -38,6 +38,8 @@ export default {
 
   // ===== Navigation =====
   nav: {
+    calendar: 'Financial Calendar',
+    insights: 'Spending Insights',
     more: 'More',
     scanReceipt: 'Scan receipt',
     dashboard:    'Dashboard',

@@ -1,5 +1,30 @@
 # Smart Finance handoff
 
+## Financial calendar, Safe-to-Spend and Spending Insights
+
+- Added Financial Calendar with month/week views, upcoming and past payments, manual events, reminders, payment status and recurring-payment suggestions. Existing budgets, subscriptions and loan schedules supply commitments. Suggestions require confirmation.
+- Added the dashboard Safe-to-Spend estimate, planning settings, savings goals, spending alerts and an affordability checker. Recorded spending and scheduled commitments are accounted for separately. A manually confirmed balance is used only for its date and matching ledger snapshot. Without one, the result is labelled a budget estimate.
+- Added Spending Insights with interactive summaries, historical comparisons, spending patterns, Money Leaks, recommendations and a transparent behaviour score. The score is not a credit rating.
+- Extended the local Dexie database to version 8 with `calendarItems` for income plans and reminders. Existing payment and budget stores remain in use. Planning preferences and goals use the existing preferences store.
+- Connected the existing assistant to local planning and insight answers. New page content currently uses mostly English, with navigation labels also available in Tamil.
+- Reminders are delivered in the app when the relevant dashboard or calendar is opened. Scheduled entries are shown separately from delivered reminders. Background or push delivery is not implemented.
+- The pasted task ends midway through the AI integration section. The assistant integration covers the visible requirements. Live account sync, browser layout and deployment remain unverified.
+- `npm run test:frontend` passed all 49 tests, including planning calculations, calendar entry and payment linking, and insights rendering. `npm run build` passed and refreshed the static assets.
+- Follow-up work includes verifying the new screens on real devices, testing with existing user data and live sync, and completing the remaining assistant requirements if the rest of the truncated prompt becomes available. Changes are local and have not been deployed.
+
+---
+
+## Partial multi-account transaction work
+
+- The local importer accepts Gmail account identifiers, scopes imported IDs by account, and retains source records when matching transactions are linked.
+- Possible duplicates appear in an optional, collapsed Transactions section. Imports do not prompt whether a purchase happened. Gmail and SMS sync summaries track flagged matches.
+- The frontend supports displaying a Gmail account email when the source supplies one.
+- The actual multiple-account connection flow, account-specific Gmail sync, Settings account management and database migration remain unimplemented. Account identifiers must still be supplied by the backend integration.
+- OAuth, token management and security-focused work were not performed.
+- All 44 frontend tests passed with synthetic data. Static assets were regenerated. Live Gmail integration was not tested.
+
+---
+
 ## Update 2026-12-30 — transaction details and simpler navigation
 
 - Gmail and SMS parsing now copies explicitly named payees and senders from the alert. It ignores balances when extracting amounts and skips messages with conflicting amounts or unsupported direction. Optional model output is checked against the original email.

@@ -140,6 +140,7 @@ function buildDatabase(dbName) {
 
   // Version 7 keeps uncertain imported matches until the user chooses.
   db.version(7).stores({ transactionReviews: 'id, createdAt' });
+  db.version(8).stores({ calendarItems: 'id, dueDate, currency' });
 
   return db;
 }

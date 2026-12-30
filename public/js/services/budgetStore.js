@@ -19,10 +19,16 @@ export async function saveBudgetPlan(plan) {
   monthBounds(plan.month);
   const validAmount = value => value === null || (Number.isSafeInteger(value) && value >= 0);
   if (!validAmount(plan.expectedIncome) || !validAmount(plan.plannedSavings) ||
+      (plan.monthlySpendingLimit !== undefined && !validAmount(plan.monthlySpendingLimit)) ||
       Object.values(plan.categoryLimits).some(value => !Number.isSafeInteger(value) || value <= 0)) {
     throw new Error('Invalid budget amount');
   }
-  return getDB().budgetPlans.put({ ...plan, id: plan.month + ':' + plan.currency });
+  const db = getDB();
+  const id = plan.month + ':' + plan.currency;
+  return db.transaction('rw', db.budgetPlans, async () => {
+    const old = await db.budgetPlans.get(id);
+    return db.budgetPlans.put({ ...old, ...plan, id });
+  });
 }
 
 export async function saveUpcomingPayment(payment) {
@@ -48,7 +54,7 @@ export async function archiveUpcomingPayment(id) {
 export async function setPaymentPaid(id, date, transactionId = null, undo = false) {
   if (!validDay(date)) throw new Error('Invalid date');
   const db = getDB();
-  return db.transaction('rw', db.upcomingPayments, db.transactions, async () => {
+  return db.transaction('rw', db.upcomingPayments, db.transactions, db.budgetPreferences, async () => {
     const payment = await db.upcomingPayments.get(id);
     if (!payment) throw new Error('Payment not found');
     const paid = { ...payment.paid };
@@ -60,7 +66,9 @@ export async function setPaymentPaid(id, date, transactionId = null, undo = fals
       if (transactionId) {
         const transaction = await db.transactions.get(transactionId);
         const all = await db.upcomingPayments.toArray();
-        const alreadyLinked = all.some(p => Object.values(p.paid || {}).some(entry => entry.transactionId === transactionId));
+        const loanPaid = (await db.budgetPreferences.get('planning:' + payment.currency))?.value?.loanPaid || {};
+        const alreadyLinked = all.some(p => Object.values(p.paid || {}).some(entry => entry.transactionId === transactionId)) ||
+          Object.values(loanPaid).some(entry => entry.transactionId === transactionId);
         if (!transaction || transaction.deletedAt || transaction.type !== 'expense' ||
             transaction.amount !== payment.amount || (transaction.currency || 'INR') !== payment.currency ||
             String(transaction.date).slice(0, 7) !== date.slice(0, 7) || alreadyLinked) {

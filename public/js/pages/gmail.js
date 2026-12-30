@@ -667,6 +667,7 @@ async function executeSync(container, { startDate, endDate, incremental = false 
       if (result.newTransactions > 0) parts.push(`${result.newTransactions} added`);
       if (result.duplicatesSkipped > 0) parts.push(`${result.duplicatesSkipped} duplicate${result.duplicatesSkipped !== 1 ? 's' : ''} skipped`);
       if (result.unresolved > 0) parts.push(`${result.unresolved} unclear or possible duplicates skipped`);
+        if (result.reviewQueued > 0) parts.push(`${result.reviewQueued} possible duplicates flagged in Transactions`);
 
       const summaryText = parts.length > 0
         ? `✓ Sync complete: ${parts.join(' · ')}`

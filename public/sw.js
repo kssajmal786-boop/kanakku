@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kanakku-v14';
+const CACHE_NAME = 'kanakku-v16';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -16,6 +16,12 @@ const STATIC_ASSETS = [
   '/i18n/ta.js',
   '/js/pages/onboarding.js',
   '/js/pages/dashboard.js',
+  '/js/pages/calendar.js',
+  '/js/pages/insights.js',
+  '/js/services/financialPlanning.js',
+  '/js/services/spendingInsights.js',
+  '/js/services/planningStore.js',
+  '/js/services/planningView.js',
   '/js/pages/chat.js',
   '/js/pages/transactions.js',
   '/js/pages/reports.js',

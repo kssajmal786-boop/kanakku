@@ -46,11 +46,15 @@ test('dashboard displays local data and transactions do not prompt for uncertain
       date: today, merchant: 'Shop', source: 'gmail' };
     await db.transactions.put(expense);
     const result = await importAutomatically([{ ...expense, id: 'sms', source: 'sms', metadata: { sourceFactsVersion: 1 } }]);
-    assert.equal(result.unresolved, 1);
+    assert.equal(result.review, 1);
     await renderTransactions(root);
     assert.doesNotMatch(root.textContent, /Review imported transactions/);
-    assert.equal(await db.transactionReviews.count(), 0);
+    assert.match(root.textContent, /Possible duplicates/);
+    assert.equal(await db.transactionReviews.count(), 1);
     assert.equal(await db.transactions.count(), 2);
+    root.querySelector('[data-review-id="sms"][data-choice="expense"]').click();
+    await waitFor(async () => (await db.transactionReviews.count()) === 0);
+    assert.deepEqual((await db.transactions.get('expense')).sources.sort(), ['gmail', 'sms']);
   } finally {
     db.close();
     dom.window.close();

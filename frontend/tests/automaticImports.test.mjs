@@ -31,10 +31,10 @@ test('automatic imports skip ambiguity, preserve explicit facts and refresh old 
       alert('unverified', { metadata: {} }),
       alert('uncertain', { needsReview: true }),
     ]);
-    assert.deepEqual(result, { added: 1, skipped: 0, merged: 1, review: 0, unresolved: 3 });
+    assert.deepEqual(result, { added: 1, skipped: 0, merged: 1, review: 1, unresolved: 2 });
     assert.equal((await db.transactions.get('first')).merchant, 'ZOMATO');
     assert.equal(partyLabel(await db.transactions.get('unknown')), 'Sender not provided');
-    assert.equal(await db.transactionReviews.count(), 0);
+    assert.equal(await db.transactionReviews.count(), 1);
     assert.equal((await importAutomatically([first])).skipped, 1);
     await db.transactions.put({ ...alert('edited'), merchant: 'My label', updatedAt: '2026-12-27',
       metadata: { gmailMessageId: 'edited', partyEdited: true } });

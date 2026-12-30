@@ -12,10 +12,50 @@ function messageKeys(t) {
     m.smsHash && 'sms:' + m.smsHash].filter(Boolean))];
 }
 
+// Gmail message IDs are scoped to a mailbox. Give imported ledger rows a
+// stable local ID when the source account is known.
+function scopeImportId(item) {
+  const accountId = item.metadata?.gmailAccountId;
+  if (item.source !== 'gmail' || !accountId || !item.id) return item;
+  const prefix = 'gmail:' + encodeURIComponent(String(accountId)) + ':';
+  return item.id.startsWith(prefix) ? item : { ...item, id: prefix + item.id };
+}
+
+function sourceRecords(transaction) {
+  const m = transaction.metadata || {};
+  if (Array.isArray(m.sourceRecords)) return m.sourceRecords;
+  const rows = [];
+  const add = (source, messageId, accountId) => rows.push({
+    source, ...(messageId ? { messageId } : {}), ...(accountId ? { accountId } : {}),
+    ...(source === 'gmail' && m.gmailAccountEmail ? { accountEmail: m.gmailAccountEmail } : {}),
+    transactionId: transaction.id, date: transaction.date, amount: transaction.amount,
+    currency: transaction.currency || 'INR', type: transaction.type,
+    ...(transaction.reference ? { reference: transaction.reference } : {}),
+  });
+  if (m.gmailMessageId) add('gmail', m.gmailMessageId, m.gmailAccountId);
+  if (m.smsHash) add('sms', m.smsHash);
+  if (!rows.length) add(transaction.source || 'manual');
+  return rows;
+}
+
+function combineSourceRecords(first, second) {
+  const records = new Map();
+  for (const row of [...sourceRecords(first), ...sourceRecords(second)]) {
+    const key = [row.source, row.accountId || '', row.messageId || row.transactionId].join(':');
+    if (!records.has(key)) records.set(key, row);
+  }
+  return [...records.values()];
+}
+
 // Amount alone never establishes a match. Different references or accounts
 // keep otherwise similar payments separate.
 export function compareImports(incoming, existing) {
-  if (incoming.id && (incoming.id === existing.id || existing.metadata?.mergedFromIds?.includes(incoming.id))) return 'same';
+  const incomingAccount = incoming.metadata?.gmailAccountId;
+  const existingAccount = existing.metadata?.gmailAccountId;
+  const differentMailboxes = incoming.source === 'gmail' && existing.source === 'gmail' &&
+    incomingAccount && existingAccount && incomingAccount !== existingAccount;
+  if (!differentMailboxes && incoming.id &&
+      (incoming.id === existing.id || existing.metadata?.mergedFromIds?.includes(incoming.id))) return 'same';
   const keys = new Set(messageKeys(existing));
   if (messageKeys(incoming).some(k => keys.has(k))) return 'same';
   if (incoming.amount !== existing.amount || incoming.type !== existing.type ||
@@ -39,6 +79,7 @@ export function mergeImport(existing, incoming) {
     reference: existing.reference || incoming.reference || null,
     accountReference: existing.accountReference || incoming.accountReference || null,
     metadata: { ...incoming.metadata, ...existing.metadata,
+      sourceRecords: combineSourceRecords(existing, incoming),
       importKeys: [...new Set([...messageKeys(existing), ...messageKeys(incoming)])],
       mergedFromIds: [...new Set([...(existing.metadata?.mergedFromIds || []),
         ...(incoming.metadata?.mergedFromIds || []), incoming.id].filter(id => id && id !== existing.id))] },
@@ -64,7 +105,8 @@ async function importTransactions(incoming, automatic, collectAcknowledgements =
     let added = 0, skipped = 0, merged = 0, review = 0, unresolved = 0;
     const acknowledgedIds = [];
     const acknowledge = item => { if (collectAcknowledgements && item.id) acknowledgedIds.push(item.id); };
-    for (const item of incoming) {
+    for (const original of incoming) {
+      const item = automatic && original ? scopeImportId(original) : original;
       if (automatic && (!item?.id || !Number.isSafeInteger(item.amount) || item.amount <= 0 ||
           !['income', 'expense', 'transfer'].includes(item.type) || !/^\d{4}-\d{2}-\d{2}/.test(item.date || '') ||
           (['gmail', 'sms'].includes(item.source) && item.metadata?.sourceFactsVersion !== 1) ||
@@ -111,8 +153,13 @@ async function importTransactions(incoming, automatic, collectAcknowledgements =
         existing[existing.findIndex(t => t.id === result.id)] = result;
         merged++;
         acknowledge(item);
-      } else if (automatic && (matches.length || item.metadata?.needsReview || item.needsReview)) {
-        unresolved++;
+      } else if (automatic && matches.length) {
+        const record = { id: item.id, incoming: item, candidateIds: matches.map(m => m.t.id),
+          createdAt: new Date().toISOString() };
+        await db.transactionReviews.put(record);
+        queued.push(record);
+        review++;
+        acknowledge(item);
       } else if (matches.length || item.metadata?.needsReview || item.needsReview) {
         const record = { id: item.id, incoming: item, candidateIds: matches.map(m => m.t.id),
           createdAt: new Date().toISOString() };

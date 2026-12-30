@@ -18,6 +18,7 @@ import { executeFinancialTool } from './financialTools.js';
 import { getCurrentCurrency } from './currency.js';
 import { getFinancialOverview } from './financialOverview.js';
 import { answerFinancialQuestion } from './financialAnswers.js';
+  import { getPlanningData } from './planningStore.js';
 
 // ─── IndexedDB Conversation Helpers ───────────────────────────
 
@@ -347,7 +348,8 @@ export async function sendMessage(text, lang = 'en', conversationId = null, onSt
   } catch (err) {
     console.warn('Monthly overview unavailable for this conversation', err);
   }
-  const localAnswer = answerFinancialQuestion(text, overview, lang);
+  const planning = await getPlanningData(getCurrentCurrency().code).catch(() => null);
+  const localAnswer = answerFinancialQuestion(text, overview, lang, planning);
   if (localAnswer) return { text: localAnswer, action: null };
   const today = new Date().toISOString().substring(0, 10);
   const monthStart = new Date();

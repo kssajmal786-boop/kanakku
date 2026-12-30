@@ -12,6 +12,7 @@ import {
 } from '../services/transactionsAdapter.js';
 import { formatCurrency, getCurrencySymbol } from '../services/currency.js';
 import { filterTransactionView } from '../services/transactionFilters.js';
+import { getTransactionReviews, resolveTransactionReview } from '../services/transactionReview.js';
 import { localDay } from '../services/budgetEngine.js';
 
 // ── State ──────────────────────────────────────────────────
@@ -41,6 +42,7 @@ export async function renderTransactions(container) {
   _container = container;
 
   container.innerHTML = `
+    <details class="transaction-options" id="possible-duplicates" hidden></details>
     <!-- Search -->
     <div class="section animate-fade-in-up" style="margin-bottom:var(--space-3);">
       <div class="search-bar" id="txn-search-bar">
@@ -104,7 +106,7 @@ export async function renderTransactions(container) {
     </div>
   `;
 
-  await loadTransactions();
+  await Promise.all([loadTransactions(), renderPossibleDuplicates(container)]);
   setupHandlers();
   const [route, query] = (window.location.hash || '').split('?');
   const params = new URLSearchParams(query || '');
@@ -115,6 +117,38 @@ export async function renderTransactions(container) {
     showAddEditModal(null, { ...defaults, returnToDashboard: params.get('from') === 'dashboard' });
   }
   import('../i18n.js').then(({ rerender }) => rerender());
+}
+
+async function renderPossibleDuplicates(container) {
+  const section = container.querySelector('#possible-duplicates');
+  if (!section) return;
+  const rows = await getTransactionReviews();
+  section.hidden = !rows.length;
+  if (!rows.length) return;
+  const describe = txn => `${escapeHtml(txn.merchant || txn.description || 'Transaction')} ·
+    ${escapeHtml(String(txn.date).slice(0, 10))} · ${escapeHtml(txn.currency || 'INR')}
+    ${escapeHtml((txn.amount / 100).toLocaleString('en-IN'))}`;
+  section.innerHTML = `<summary>Possible duplicates (${rows.length})</summary>
+    <p class="text-sm text-muted">These imports are held separately until you choose how to handle them.</p>
+    ${rows.map(row => `<div class="simple-money-row"><div>
+      <strong>Imported · ${describe(row.incoming)}</strong>
+      ${row.candidates.map(candidate => `<span>Existing · ${describe(candidate)}</span>
+        <button class="btn btn-secondary" data-review-id="${escapeHtml(row.id)}" data-choice="${escapeHtml(candidate.id)}">Link records</button>`).join('')}
+      <button class="btn btn-secondary" data-review-id="${escapeHtml(row.id)}" data-choice="separate">Keep separate</button>
+      </div></div>`).join('')}`;
+  section.onclick = async event => {
+    const button = event.target.closest('[data-review-id]');
+    if (!button) return;
+    button.disabled = true;
+    try {
+      await resolveTransactionReview(button.dataset.reviewId, button.dataset.choice);
+      await Promise.all([loadTransactions(), renderPossibleDuplicates(container)]);
+      window.dispatchEvent(new CustomEvent('cashflow:transactions-updated'));
+    } catch {
+      button.disabled = false;
+      showToast('error', 'This match changed. Reload transactions to try again.');
+    }
+  };
 }
 
 // ── Load & Render List ─────────────────────────────────────
@@ -518,6 +552,9 @@ async function showDetailModal(id) {
           ${detailRow(METHOD_ICONS[txn.paymentMethod] || '💳', 'Payment', t(`transactions.paymentMethods.${txn.paymentMethod}`) || txn.paymentMethod)}
           ${detailRow('📌', 'Source', formatSourceBadge(txn))}
           ${txn.counterpartyKnown ? detailRow(txn.type === 'income' ? '↙' : '↗', txn.type === 'income' ? 'Sender' : 'Payee', escapeHtml(txn.merchant)) : ''}
+          ${[...new Set([txn.metadata?.gmailAccountEmail,
+            ...(txn.metadata?.sourceRecords || []).map(record => record.accountEmail)].filter(Boolean))]
+            .map(email => detailRow('📧', 'Gmail account', escapeHtml(email))).join('')}
           ${txn.accountReference ? detailRow('💳', 'Account', escapeHtml(txn.accountReference)) : ''}
           ${txn.metadata?.bankName ? detailRow('🏦', 'Bank', escapeHtml(txn.metadata.bankName)) : ''}
           ${txn.reference ? detailRow('🔢', 'Reference', escapeHtml(txn.reference)) : ''}
