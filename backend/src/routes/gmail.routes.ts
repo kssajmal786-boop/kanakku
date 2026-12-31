@@ -76,7 +76,9 @@ router.post(
       existingTransactions = [],
       useGemini = false,
       deferMatching = false,
+      knownMessageIds = [],
     } = req.body as {
+      knownMessageIds?: string[];
       since?: string;
       maxResults?: number;
       historyId?: string;
@@ -109,9 +111,13 @@ router.post(
         since,
         maxResults,
         historyId,
+        knownMessageIds,
+        // No cursor from the client means "look at the whole lookback window".
+        forceFullScan: !since,
       });
 
       const {
+        handledMessageIds,
         messages,
         nextHistoryId,
         messagesFound,
@@ -141,6 +147,7 @@ router.post(
           messagesFound,
           messagesFetched: 0,
           messagesDeferred,
+          handledMessageIds,
           errorType,
           syncMessage: syncMessage || (quotaExceeded
             ? 'Google temporarily limited Gmail message retrieval. Pending emails will be retrieved on next sync.'
@@ -279,6 +286,7 @@ router.post(
         messagesFound,
         messagesFetched: messages.length,
         messagesDeferred,
+        handledMessageIds,
         errorType,
         syncMessage,
       };
@@ -376,7 +384,9 @@ router.post(
       existingTransactions = [],
       useGemini = false,
       deferMatching = false,
+      knownMessageIds = [],
     } = req.body as {
+      knownMessageIds?: string[];
       startDate?: string;
       endDate?: string;
       query?: string;
@@ -433,6 +443,7 @@ router.post(
         existingTransactions,
         useGemini,
         deferMatching: deferMatching === true,
+        knownMessageIds: Array.isArray(knownMessageIds) ? knownMessageIds : [],
       });
 
       await db.upsertGmailSyncState({

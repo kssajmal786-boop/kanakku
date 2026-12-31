@@ -50,7 +50,7 @@ router.use(auth_middleware_1.requireAuth);
  */
 router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_middleware_1.validateGmailSync, async (req, res) => {
     const user = req.user;
-    const { since, maxResults, historyId, existingTransactions = [], useGemini = false, deferMatching = false, } = req.body;
+    const { since, maxResults, historyId, existingTransactions = [], useGemini = false, deferMatching = false, knownMessageIds = [], } = req.body;
     logger_1.logger.info('Gmail sync started', {
         userId: user.userId,
         isIncremental: !!historyId,
@@ -74,8 +74,11 @@ router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_mid
             since,
             maxResults,
             historyId,
+            knownMessageIds,
+            // No cursor from the client means "look at the whole lookback window".
+            forceFullScan: !since,
         });
-        const { messages, nextHistoryId, messagesFound, messagesFetched, messagesDeferred, quotaExceeded, errorType, syncStatus, syncMessage, } = fetchResult;
+        const { handledMessageIds, messages, nextHistoryId, messagesFound, messagesFetched, messagesDeferred, quotaExceeded, errorType, syncStatus, syncMessage, } = fetchResult;
         if (messages.length === 0) {
             logger_1.logger.info('Gmail sync: no candidate emails fetched', {
                 userId: user.userId,
@@ -94,6 +97,7 @@ router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_mid
                 messagesFound,
                 messagesFetched: 0,
                 messagesDeferred,
+                handledMessageIds,
                 errorType,
                 syncMessage: syncMessage || (quotaExceeded
                     ? 'Google temporarily limited Gmail message retrieval. Pending emails will be retrieved on next sync.'
@@ -221,6 +225,7 @@ router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_mid
             messagesFound,
             messagesFetched: messages.length,
             messagesDeferred,
+            handledMessageIds,
             errorType,
             syncMessage,
         };
@@ -297,7 +302,7 @@ router.post('/sync', rateLimit_middleware_1.gmailSyncRateLimiter, validation_mid
  */
 router.post('/search-transactions', rateLimit_middleware_1.generalRateLimiter, async (req, res) => {
     const user = req.user;
-    const { startDate, endDate, query, limit, existingTransactions = [], useGemini = false, deferMatching = false, } = req.body;
+    const { startDate, endDate, query, limit, existingTransactions = [], useGemini = false, deferMatching = false, knownMessageIds = [], } = req.body;
     if (!startDate || !endDate || typeof startDate !== 'string' || typeof endDate !== 'string') {
         (0, response_1.sendError)(res, 'startDate and endDate are required in YYYY-MM-DD format.', 400, 'INVALID_DATE_RANGE');
         return;
@@ -343,6 +348,7 @@ router.post('/search-transactions', rateLimit_middleware_1.generalRateLimiter, a
             existingTransactions,
             useGemini,
             deferMatching: deferMatching === true,
+            knownMessageIds: Array.isArray(knownMessageIds) ? knownMessageIds : [],
         });
         await db_1.db.upsertGmailSyncState({
             user_id: user.userId,

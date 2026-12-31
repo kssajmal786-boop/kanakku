@@ -52,6 +52,8 @@ export interface FetchEmailsOptions {
     fetchBudget?: number;
     forceFullScan?: boolean;
     lookbackDays?: number;
+    /** Gmail IDs the client has already handled and saved. */
+    knownMessageIds?: string[];
 }
 export interface FetchEmailsResult {
     messages: GmailMessage[];
@@ -63,6 +65,8 @@ export interface FetchEmailsResult {
     errorType?: string;
     syncStatus: 'completed' | 'partial' | 'quota_exceeded';
     syncMessage?: string;
+    /** IDs read in this call; the client remembers them once its save succeeds. */
+    handledMessageIds?: string[];
 }
 /**
  * Fetch financial emails with rate-limiting, message caching, candidate ranking,
@@ -99,8 +103,10 @@ export interface SearchTransactionsByDateOptions {
     existingTransactions?: CanonicalTransaction[];
     useGemini?: boolean;
     deferMatching?: boolean;
+    knownMessageIds?: string[];
 }
 export interface SearchTransactionsByDateResult {
+    handledMessageIds?: string[];
     status: 'SUCCESS' | 'NO_MATCHES' | 'QUOTA_EXCEEDED' | 'GMAIL_AUTH_REQUIRED' | 'FAILED';
     transactions: CanonicalTransaction[];
     count: number;

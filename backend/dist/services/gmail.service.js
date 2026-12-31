@@ -97,29 +97,25 @@ const FINANCIAL_SEARCH_KEYWORDS = [
  * Negative keywords to immediately exclude non-transaction noise at the Gmail API query level.
  * Prevents marketing offers, security alerts, and OTPs from cluttering candidates.
  */
+// Subject only: genuine alerts routinely say "never share your OTP" in the footer,
+// so excluding these words anywhere in the message hides real transactions.
 const FINANCIAL_EXCLUSIONS = [
-    '-{"statement available"',
-    '"e-statement"',
-    '"account statement"',
-    '"special offer"',
-    '"pre-approved"',
-    '"apply now"',
-    '"credit card offer"',
-    '"personal loan"',
-    '"congratulations"',
-    '"login alert"',
-    '"security alert"',
-    '"OTP"',
-    '"one time password"',
-    '"verification code"}',
-].join(' ');
+    'statement available', 'e-statement', 'account statement', 'special offer',
+    'pre-approved', 'apply now', 'credit card offer', 'personal loan', 'congratulations',
+    'login alert', 'security alert', 'OTP', 'one time password', 'verification code',
+].map((phrase) => `-subject:"${phrase}"`).join(' ');
 const BANK_SENDER_QUERY = `{${bankTransactionEmail_1.BANK_EMAIL_DOMAINS.map((domain) => `from:${domain}`).join(' ')}}`;
 exports.FINANCIAL_SEARCH_QUERY = `${BANK_SENDER_QUERY} (${FINANCIAL_SEARCH_KEYWORDS}) ${FINANCIAL_EXCLUSIONS}`;
 function scoreBankCandidate(snippet, subject, from) {
     if (!(0, bankTransactionEmail_1.isBankEmailAddress)(from))
         return -20;
     const score = scoreCandidate(snippet, subject, from);
-    return score < 0 ? -20 : score;
+    if (score >= 0)
+        return score;
+    // A security footer in the snippet must not hide a completed movement.
+    const moved = /\b(?:debited|credited|withdrawn|spent)\b/i.test(`${subject} ${snippet}`);
+    const noise = /\b(?:otp|one time password|verification code|statement)\b/i.test(subject);
+    return moved && !noise ? 1 : -20;
 }
 // ─── Candidate Ranking & Pre-filtering ───────────────────────────────────────
 /**
@@ -333,8 +329,9 @@ async function fetchFinancialEmails(auth, options = {}) {
             syncStatus: 'completed',
         };
     }
-    // 5. CACHE FILTER: Filter out already-processed message IDs
-    const alreadyProcessed = await db_1.db.getProcessedMessageIds(userId, combinedIds);
+    // 5. Skip only what the client says it has saved. A server-side cache would hide
+    // emails whose result never reached the ledger (lost response, failed save, parser miss).
+    const alreadyProcessed = new Set(options.knownMessageIds ?? []);
     const unprocessedIds = combinedIds.filter((id) => !alreadyProcessed.has(id));
     logger_1.logger.info('GMAIL DISCOVERY CANDIDATES', {
         totalFound,
@@ -490,6 +487,7 @@ async function fetchFinancialEmails(auth, options = {}) {
         messagesFound: totalFound,
         messagesFetched: fetchedMessages.length,
         messagesDeferred: allDeferred.length,
+        handledMessageIds: [...toSkip.map((c) => c.id), ...fetchedMessages.map((m) => m.id)],
         quotaExceeded: fullFetchQuotaExceeded,
         errorType: fullFetchQuotaExceeded ? 'GMAIL_QUOTA_EXCEEDED' : undefined,
         syncStatus,
@@ -680,7 +678,7 @@ async function searchGmailTransactionsByDate(auth, options) {
         const listResp = await (0, gmailFetcher_service_1.executeWithBackoff)(() => gmail.users.messages.list({
             userId: 'me',
             q: searchQuery,
-            maxResults: 50,
+            maxResults: 500,
         }), { label: `searchTransactionsByDate:list (${startDate} to ${endDate})` });
         candidateIds = (listResp.data.messages || []).map((m) => m.id).filter(Boolean);
     }
@@ -728,6 +726,10 @@ async function searchGmailTransactionsByDate(auth, options) {
             syncMessage: `I checked your Gmail for ${startDate} to ${endDate} and found no matching financial emails.`,
         };
     }
+    // Unread emails go first, so repeat searches work through a large range.
+    const known = new Set(options.knownMessageIds ?? []);
+    const seen = (id) => Number(known.has(id));
+    candidateIds.sort((a, b) => seen(a) - seen(b));
     const { results: scoredCandidates } = await (0, gmailFetcher_service_1.fetchQueue)(candidateIds.slice(0, Math.min(candidateIds.length, 30)), async (id) => {
         const resp = await gmail.users.messages.get({
             userId: 'me',
@@ -746,9 +748,11 @@ async function searchGmailTransactionsByDate(auth, options) {
     });
     // Disqualify noise (OTPs/statements) and sort by score
     const viable = scoredCandidates.filter((c) => c.score > -10);
-    viable.sort((a, b) => b.score - a.score);
+    viable.sort((a, b) => seen(a.id) - seen(b.id) || b.score - a.score);
     const selectedIds = viable.slice(0, fetchBudget).map((c) => c.id);
-    const messagesDeferred = Math.max(0, candidateIds.length - selectedIds.length);
+    const noiseIds = scoredCandidates.filter((c) => c.score <= -10).map((c) => c.id);
+    const accountedFor = new Set([...known, ...selectedIds, ...noiseIds]);
+    const messagesDeferred = candidateIds.filter((id) => !accountedFor.has(id)).length;
     // 4. Fetch full messages with rate-limiting
     const fetchedMessages = [];
     let quotaHitDuringFetch = false;
@@ -878,6 +882,7 @@ async function searchGmailTransactionsByDate(auth, options) {
         messagesFound: candidateIds.length,
         messagesFetched: fetchedMessages.length,
         messagesDeferred,
+        handledMessageIds: [...noiseIds, ...fetchedMessages.map((m) => m.id)],
         duplicatesSkipped,
         parseFailures,
         needsReview,

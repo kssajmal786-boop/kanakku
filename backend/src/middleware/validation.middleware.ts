@@ -79,6 +79,10 @@ export const validateGmailSync = [
     .optional()
     .isArray({ max: 5000 })
     .withMessage('existingTransactions must be an array (max 5000 items)'),
+  body('knownMessageIds')
+    .optional()
+    .isArray({ max: 2000 })
+    .withMessage('knownMessageIds must be an array (max 2000 items)'),
   handleValidationErrors,
 ];
 

@@ -14,6 +14,19 @@ import { getDB } from './db.js';
 import { importAutomatically } from './transactionReview.js';
 
 const SYNC_META_KEY = 'gmail_sync';
+// Bump when sender or parser rules change, so older mail is read again.
+const RULES_VERSION = 2;
+const MAX_KNOWN_IDS = 2000;
+
+const knownIds = (meta) => (meta.rulesVersion === RULES_VERSION ? meta.handledIds || [] : []);
+const cursorOf = (meta) => (meta.rulesVersion === RULES_VERSION ? meta.cursorAt || null : null);
+
+// Called only after transactions are saved locally.
+const handledPatch = (meta, ids = []) => ({
+  rulesVersion: RULES_VERSION,
+  handledIds: [...new Set([...knownIds(meta), ...ids])].slice(-MAX_KNOWN_IDS),
+  cursorAt: cursorOf(meta),
+});
 
 // ─── Sync State Helpers ────────────────────────────────────────
 
@@ -103,6 +116,7 @@ export async function syncGmailDateRange({
       query,
       useGemini,
       deferMatching: true,
+      knownMessageIds: knownIds(await getSyncMeta()),
     });
   } catch (err) {
     if (err.message.includes('GMAIL_AUTH_EXPIRED') || err.message.includes('auth expired')) {
@@ -152,6 +166,7 @@ export async function syncGmailDateRange({
     extractionMethod = 'regex',
     syncedAt = new Date().toISOString(),
     syncMessage,
+    handledMessageIds,
   } = searchResult;
 
   if (status === 'QUOTA_EXCEEDED') {
@@ -205,6 +220,7 @@ export async function syncGmailDateRange({
   // Update sync metadata
   const meta = await getSyncMeta();
   await saveSyncMeta({
+    ...handledPatch(meta, handledMessageIds),
     lastSyncAt: syncedAt,
     totalSynced: (meta.totalSynced || 0) + storeResult.added,
     lastSyncStats: {
@@ -287,7 +303,8 @@ export async function syncGmail({ force = false, startDate, endDate, onProgress,
   try {
     syncResponse = await api.post('/gmail/sync', {
       historyId: historyId || undefined,
-      since: force ? undefined : (meta.lastSyncAt || undefined),
+      since: force ? undefined : (cursorOf(meta) || undefined),
+      knownMessageIds: force ? [] : knownIds(meta),
       deferMatching: true,
     });
   } catch (err) {
@@ -330,6 +347,7 @@ export async function syncGmail({ force = false, startDate, endDate, onProgress,
     messagesDeferred = 0,
     errorType,
     syncMessage,
+    handledMessageIds,
   } = syncResponse;
 
   // Handle immediate quota exhaustion with 0 transactions
@@ -371,6 +389,9 @@ export async function syncGmail({ force = false, startDate, endDate, onProgress,
 
   // Update sync metadata
   await saveSyncMeta({
+    ...handledPatch(meta, handledMessageIds),
+    // Hold the cursor while emails are still pending.
+    cursorAt: messagesDeferred > 0 ? cursorOf(meta) : (syncedAt || new Date().toISOString()),
     historyId: nextSyncToken || meta.historyId,
     lastSyncAt: syncedAt || new Date().toISOString(),
     totalSynced: (meta.totalSynced || 0) + storeResult.added,

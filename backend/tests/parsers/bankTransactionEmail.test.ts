@@ -61,3 +61,18 @@ describe('Bank-only Gmail imports', () => {
     expect(FINANCIAL_SEARCH_QUERY).not.toContain('from:phonepe.com');
   });
 });
+
+describe('Alerts that were previously missed', () => {
+  test.each(['alerts@hdfcbank.net', 'alerts@hdfcbank.bank.in', 'customernotification@icici.bank.in'])(
+    'recognizes %s', (from) => expect(isBankEmailAddress(from)).toBe(true));
+
+  test('keeps an alert with OTP and promo wording in its footer', () => {
+    expect(alert('alerts@hdfcbank.bank.in', 'UPI txn alert',
+      'Rs. 250.00 has been debited from account XX1234. Never share your OTP. Apply now for a card.')).toBe(true);
+  });
+
+  test('applies exclusion words to the subject only', () => {
+    expect(FINANCIAL_SEARCH_QUERY).toContain('-subject:"OTP"');
+    expect(FINANCIAL_SEARCH_QUERY).not.toContain('-{');
+  });
+});

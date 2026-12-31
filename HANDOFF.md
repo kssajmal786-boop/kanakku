@@ -292,3 +292,13 @@ Rules:
 ## Working agreement
 
 Preserve existing data and working features. Reuse this architecture and UI. Never present sample financial values as real. After the budgets phase, update this file with changed files, IndexedDB version, tests run, and what is still open, push it, and stop for the owner before loans.
+
+---
+
+## Update 2026-12-31 — Gmail "no new data" fix
+
+- Added `hdfcbank.net` and `.bank.in` sender domains.
+- Gmail query exclusions now apply to the subject only, so OTP and promo footers no longer hide alerts.
+- The server no longer skips emails from its own processed cache. The client sends the IDs it has saved (`knownMessageIds`).
+- The sync cursor is held while emails are pending, and the first sync after this update re-reads the lookback window.
+- Not tested against a live Gmail account.

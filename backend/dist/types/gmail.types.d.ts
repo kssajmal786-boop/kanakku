@@ -47,6 +47,7 @@ export interface GmailSyncRequest {
     labelIds?: string[];
 }
 export interface GmailSyncResponse {
+    handledMessageIds?: string[];
     transactions: import('./transaction.types').CanonicalTransaction[];
     syncedAt: string;
     totalEmailsProcessed: number;

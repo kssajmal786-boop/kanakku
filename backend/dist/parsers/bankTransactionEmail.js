@@ -16,6 +16,8 @@ exports.BANK_EMAIL_DOMAINS = [
     'federalbank.co.in', 'southindianbank.com', 'karurbank.com', 'cityunionbank.com',
     'dcbbank.com', 'bandhanbank.com', 'aubank.in', 'equitasbank.com',
     'ujjivansfb.in', 'paytmbank.com', 'airtelpaymentsbank.com', 'jiopaymentsbank.com',
+    // HDFC's long-standing alert domain, and the RBI bank-only .bank.in namespace.
+    'hdfcbank.net', 'bank.in',
 ];
 function emailAddressFromHeader(from) {
     const bracketed = from.match(/<([^<>]+)>\s*$/);
@@ -38,8 +40,12 @@ function isBankTransactionEmail(email) {
     const text = `${subject}\n${email.combinedBody}`.toLowerCase();
     const nonTransactionSubject = /\b(?:statement|offer|offers|reward points|otp|one time password|verification code|login alert|security alert|reminder|payment due|payment scheduled|mandate registered)\b/;
     const incomplete = /\b(?:payment|transaction|txn|transfer|debit|credit|refund)\s+(?:has\s+)?(?:failed|declined|pending|scheduled|initiated|requested|rejected|in progress|due)\b|\b(?:will be|to be|not|never)\s+(?:debited|credited|paid|charged|withdrawn|refunded|sent|received)\b/;
-    if (nonTransactionSubject.test(subject) || incomplete.test(text) ||
-        /\b(?:reward points|apply now|pre-approved|special offer|loan offer)\b/.test(text))
+    // Real alerts often carry promotional footers, so promo wording in the body only
+    // disqualifies a message that does not name a masked account or card.
+    const promo = /\b(?:reward points|apply now|pre-approved|special offer|loan offer)\b/;
+    const maskedAccount = /(?:\bx{2,}|\*{2,}|\bending(?:\s+(?:in|with))?\s+)\s*\d{3,}/;
+    if (nonTransactionSubject.test(subject) || incomplete.test(text) || promo.test(subject) ||
+        (promo.test(text) && !maskedAccount.test(text)))
         return false;
     const movement = /\b(?:debited|credited|withdrawn|spent|paid|deposited|refunded|reversed|sent|received|charged)\b|\b(?:payment|transaction|txn|transfer)\s+(?:was\s+|has been\s+)?(?:successful|completed|processed)\b/;
     const context = /\b(?:account|a\/c|card|upi|neft|imps|rtgs|atm|transaction|txn|payment|transfer|salary|cash)\b/;

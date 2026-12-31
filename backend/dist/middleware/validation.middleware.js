@@ -71,6 +71,10 @@ exports.validateGmailSync = [
         .optional()
         .isArray({ max: 5000 })
         .withMessage('existingTransactions must be an array (max 5000 items)'),
+    (0, express_validator_1.body)('knownMessageIds')
+        .optional()
+        .isArray({ max: 2000 })
+        .withMessage('knownMessageIds must be an array (max 2000 items)'),
     handleValidationErrors,
 ];
 // ─── Manual transaction validators ────────────────────────────────────────────

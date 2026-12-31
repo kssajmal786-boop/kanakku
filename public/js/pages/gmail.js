@@ -669,6 +669,9 @@ async function executeSync(container, { startDate, endDate, incremental = false 
       if (result.unresolved > 0) parts.push(`${result.unresolved} unclear or possible duplicates skipped`);
         if (result.reviewQueued > 0) parts.push(`${result.reviewQueued} possible duplicates flagged in Transactions`);
 
+      if (result.messagesDeferred > 0) parts.push(`${result.messagesDeferred} emails still pending, sync again`);
+      if (result.parseFailures > 0) parts.push(`${result.parseFailures} emails could not be read`);
+
       const summaryText = parts.length > 0
         ? `✓ Sync complete: ${parts.join(' · ')}`
         : '✓ Sync complete: No new transactions found';
